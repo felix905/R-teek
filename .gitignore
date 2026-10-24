@@ -20,6 +20,13 @@ out/
 .expo/
 *.apk
 *.aab
+*.keystore
+*.jks
+
+# Coverage and build cache
+coverage/
+*.tsbuildinfo
+.turbo/
 
 # IDE
 .vscode/*
