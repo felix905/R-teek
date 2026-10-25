@@ -1,5 +1,8 @@
-﻿packages:
-  - 'backend'
-  - 'web'
-  - 'mobile'
-  - 'shared'
+packages:
+  - backend
+  - web
+  - mobile
+  - shared
+
+ignoredBuiltDependencies:
+  - esbuild

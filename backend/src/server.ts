@@ -5,7 +5,7 @@ const app = Fastify({ logger: true });
 const databaseUrl = process.env.DATABASE_URL;
 const pool = databaseUrl ? new Pool({ connectionString: databaseUrl }) : undefined;
 
-app.get("/salud", async () => {
+const healthHandler = async () => {
   if (!pool) {
     return { estado: "ok", base: "no_configurada" };
   }
@@ -21,7 +21,10 @@ app.get("/salud", async () => {
     app.log.error({ error: details }, "PostgreSQL health check failed");
     return { estado: "ok", base: "error" };
   }
-});
+};
+
+app.get("/salud", healthHandler);
+app.get("/api/salud", healthHandler);
 
 app.addHook("onClose", async () => {
   await pool?.end();
