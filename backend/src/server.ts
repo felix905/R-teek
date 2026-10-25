@@ -1,33 +1,10 @@
-import Fastify from "fastify";
-import { Pool } from "pg";
+import { buildApp } from "./app.js";
+import { pool } from "./db.js";
 
-const app = Fastify({ logger: true });
-const databaseUrl = process.env.DATABASE_URL;
-const pool = databaseUrl ? new Pool({ connectionString: databaseUrl }) : undefined;
-
-const healthHandler = async () => {
-  if (!pool) {
-    return { estado: "ok", base: "no_configurada" };
-  }
-
-  try {
-    await pool.query("SELECT 1");
-    return { estado: "ok", base: "ok" };
-  } catch (error) {
-    const details =
-      error instanceof Error
-        ? { name: error.name, code: "code" in error ? error.code : undefined }
-        : { name: "UnknownError" };
-    app.log.error({ error: details }, "PostgreSQL health check failed");
-    return { estado: "ok", base: "error" };
-  }
-};
-
-app.get("/salud", healthHandler);
-app.get("/api/salud", healthHandler);
+const app = await buildApp({ loginMax: Number(process.env.LOGIN_RATE_MAX ?? 5), logger: true });
 
 app.addHook("onClose", async () => {
-  await pool?.end();
+  await pool.end();
 });
 
 try {
