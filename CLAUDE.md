@@ -1,3 +1,5 @@
+El contexto funcional completo está en `docs/contexto-maestro.md` y debe leerse antes de diseñar o programar.
+
 ## Reglas de seguridad para el agente
 - Nunca leas, imprimas ni modifiques backend\.env ni archivos en C:\Users\arnal\.pb-secretos.
 - Nunca toques pg_hba.conf ni la configuración del servicio PostgreSQL.
