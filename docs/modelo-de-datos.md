@@ -354,10 +354,10 @@ Catálogo SaaS administrado en ámbito de plataforma y fuente configurable de pl
 
 #### `suscripciones`
 
-Contratación SaaS de un plan por una empresa cliente. El estado local controla el acceso y se reconcilia con el proveedor de pago si se integra uno.
+Contratación SaaS de un plan por una empresa **transportista** (modelo B2B principal: quien paga es la transportista que gestiona su operación con la plataforma). El estado local controla el acceso y se reconcilia con el proveedor de pago si se integra uno. En el futuro una empresa cliente podría contratar módulos o una suscripción propia; no se implementa ahora y no habrá doble facturación ni cobros automáticos hasta definir las condiciones comerciales: la tabla solo guarda el estado.
 
 - **Columnas:** `id uuid PK`; `empresa_id uuid NOT NULL FK -> empresas.id`; `plan_id uuid NOT NULL FK -> planes.id`; `estado text NOT NULL`; `inicia_en timestamptz NOT NULL`; `termina_en timestamptz`; `prueba_hasta timestamptz`; `precio_acordado numeric(12,2)`; `moneda char(3)`; `periodo text`; `referencia_proveedor text`; `created_at timestamptz NOT NULL`; `updated_at timestamptz NOT NULL`.
-- **Claves foráneas:** empresa y plan.
+- **Claves foráneas:** `empresa_id -> empresas.id` (transportista); `plan_id -> planes.id`. Un trigger exige que `empresa_id` tenga capacidad `transportista`.
 - **Restricciones:** estados controlados (prueba, activa, impaga, suspendida, cancelada, vencida); periodos válidos; conservar precio y moneda contratados aunque cambie el catálogo; el proveedor de pago no debe ser fuente única de verdad sin reconciliación.
 - **Índices:** `(empresa_id, estado)`; `(empresa_id, inicia_en DESC)`; índice único parcial para una sola suscripción activa por empresa si se confirma que no hay contratos paralelos.
 
