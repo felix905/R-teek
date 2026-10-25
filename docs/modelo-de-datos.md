@@ -22,7 +22,7 @@
 | Usuarios | Identidades de acceso de personas; pueden pertenecer a una o más empresas o tener acceso de plataforma. |
 | Roles y permisos | Autorización en backend mediante cuatro roles mínimos, acotados por empresa, servicio y/o plataforma. |
 | Credenciales y sesiones | Hashes Argon2 para autenticación y sesiones revocables. |
-| Conductores | Conductores administrados por una empresa transportista. |
+| Conductores | Identidad unica de quien conduce; se vincula a cada transportista mediante conductor_transportista. |
 | Vehículos | Unidades administradas por una empresa transportista. |
 | Empleados | Personas de una empresa cliente que pueden ser pasajeras. |
 | Rutas y paradas | Recorridos y sus puntos ordenados de recogida o destino. |
@@ -425,7 +425,8 @@ erDiagram
 
     EMPRESAS ||--o{ ACUERDOS_TRANSPORTE : cliente
     EMPRESAS ||--o{ ACUERDOS_TRANSPORTE : transportista
-    EMPRESAS ||--o{ CONDUCTORES : administra
+    EMPRESAS ||--o{ CONDUCTOR_TRANSPORTISTA : contrata
+    CONDUCTORES ||--o{ CONDUCTOR_TRANSPORTISTA : trabaja_para
     EMPRESAS ||--o{ VEHICULOS : administra
     EMPRESAS ||--o{ EMPLEADOS : incorpora
     EMPRESAS ||--o{ RUTAS : define
@@ -438,7 +439,7 @@ erDiagram
     EMPRESAS ||--o{ SERVICIOS : cliente
     SERVICIOS ||--o{ ASIGNACIONES : tiene
     ASIGNACIONES ||--o{ EVENTOS_ASIGNACION : historial
-    CONDUCTORES ||--o{ ASIGNACIONES : conduce
+    CONDUCTOR_TRANSPORTISTA ||--o{ ASIGNACIONES : conduce
     VEHICULOS ||--o{ ASIGNACIONES : utiliza
     SERVICIOS ||--o{ PASAJEROS_SERVICIO : incluye
     EMPLEADOS ||--o{ PASAJEROS_SERVICIO : viaja
