@@ -69,6 +69,8 @@ const MENSAJES: Record<string, string> = {
   regla_incumplida: "El dato no cumple las reglas del sistema.",
   no_encontrado: "No se encontró el registro.",
   empresa_requerida: "Tu usuario no tiene una empresa asociada.",
+  documento_incompleto: "Indica el tipo y el número de documento juntos, o deja ambos vacíos.",
+  cuerpo_vacio: "Indica al menos un campo para guardar.",
   error_interno: "Error interno. Inténtalo de nuevo.",
 };
 

@@ -40,6 +40,8 @@ interface CrudProps {
   ocultarFormulario?: boolean;
   mensajeErrorForm?: (e: unknown) => string;
   armar?: (b: Record<string, unknown>) => Record<string, unknown>;
+  camposEdicion?: Campo[];
+  rutaEdicion?: (f: Fila) => string;
   acciones?: (f: Fila, ctx: CtxAccion) => ReactNode;
 }
 
@@ -49,6 +51,37 @@ function valor(v: string | number | boolean | null | undefined): string {
   return String(v);
 }
 
+function CampoFormulario(p: {
+  campo: Campo;
+  valores: Record<string, string>;
+  setValores: (v: Record<string, string>) => void;
+  requerido?: boolean;
+}) {
+  const { campo: c, valores, setValores: set } = p;
+  const requerido = p.requerido ?? c.requerido ?? false;
+  return (
+    <label>
+      <span>{c.label}{requerido ? " *" : ""}</span>
+      {c.tipo === "select" ? (
+        <select required={requerido} value={valores[c.k] ?? ""} onChange={(e) => set({ ...valores, [c.k]: e.target.value })}>
+          <option value="">Seleccione…</option>
+          {c.opcionesValor
+            ? c.opcionesValor.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)
+            : c.opciones?.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      ) : (
+        <input
+          type={c.tipo ?? "text"}
+          required={requerido}
+          maxLength={c.max}
+          value={valores[c.k] ?? ""}
+          onChange={(e) => set({ ...valores, [c.k]: e.target.value })}
+        />
+      )}
+    </label>
+  );
+}
+
 function Crud(p: CrudProps) {
   const { sesion, onExpira, ruta } = p;
   const [filas, setFilas] = useState<Fila[]>([]);
@@ -56,6 +89,8 @@ function Crud(p: CrudProps) {
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [valores, setValores] = useState<Record<string, string>>({});
+  const [editando, setEditando] = useState<Fila | null>(null);
+  const [valoresEdicion, setValoresEdicion] = useState<Record<string, string>>({});
   const [enviando, setEnviando] = useState(false);
 
   const cargar = useCallback(async () => {
@@ -103,7 +138,53 @@ function Crud(p: CrudProps) {
     }
   }
 
+  function iniciarEdicion(f: Fila) {
+    const inicial: Record<string, string> = {};
+    for (const c of p.camposEdicion ?? []) {
+      const v = f[c.k];
+      inicial[c.k] = v === null || v === undefined
+        ? ""
+        : c.tipo === "date" ? String(v).slice(0, 10) : String(v);
+    }
+    setEditando(f);
+    setValoresEdicion(inicial);
+    setError(null);
+    setAviso(null);
+  }
+
+  async function guardarEdicion(ev: FormEvent) {
+    ev.preventDefault();
+    if (!editando || !p.rutaEdicion) return;
+    const body: Record<string, unknown> = {};
+    for (const c of p.camposEdicion ?? []) {
+      const v = (valoresEdicion[c.k] ?? "").trim();
+      if (!v) continue;
+      body[c.k] = c.tipo === "number" ? Number(v) : v;
+    }
+    if (Object.keys(body).length === 0) {
+      setError("Indica al menos un campo para guardar.");
+      return;
+    }
+    setEnviando(true);
+    setError(null);
+    setAviso(null);
+    try {
+      await api(p.rutaEdicion(editando), { method: "PATCH", body, token: sesion.token });
+      setAviso("Cambios guardados.");
+      setEditando(null);
+      setValoresEdicion({});
+      await cargar();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) onExpira();
+      else setError((p.mensajeErrorForm ?? mensajeError)(e));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
   const ctx: CtxAccion = { token: sesion.token, recargar: () => void cargar(), aviso: (m) => setAviso(m) };
+  const puedeEditar = Boolean(p.camposEdicion && p.rutaEdicion);
+  const tieneAcciones = Boolean(p.acciones || puedeEditar);
 
   return (
     <section>
@@ -113,31 +194,20 @@ function Crud(p: CrudProps) {
       {!p.ocultarFormulario && (
         <form className="formulario" onSubmit={(e) => void enviar(e)}>
           {p.campos.map((c) => (
-            <label key={c.k}>
-              <span>{c.label}{c.requerido ? " *" : ""}</span>
-              {c.tipo === "select" ? (
-                <select
-                  required={c.requerido}
-                  value={valores[c.k] ?? ""}
-                  onChange={(e) => setValores({ ...valores, [c.k]: e.target.value })}
-                >
-                  <option value="">Seleccione…</option>
-                  {c.opcionesValor
-                    ? c.opcionesValor.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)
-                    : c.opciones?.map((o) => <option key={o} value={o}>{o}</option>)}
-                </select>
-              ) : (
-                <input
-                  type={c.tipo ?? "text"}
-                  required={c.requerido}
-                  maxLength={c.max}
-                  value={valores[c.k] ?? ""}
-                  onChange={(e) => setValores({ ...valores, [c.k]: e.target.value })}
-                />
-              )}
-            </label>
+            <CampoFormulario key={c.k} campo={c} valores={valores} setValores={setValores} />
           ))}
           <button type="submit" disabled={enviando}>{enviando ? "Guardando…" : "Agregar"}</button>
+        </form>
+      )}
+
+      {editando && p.camposEdicion && p.rutaEdicion && (
+        <form className="formulario edicion" onSubmit={(e) => void guardarEdicion(e)}>
+          <p className="ayuda ancho">Editando registro. Deja vacío un campo para no cambiarlo.</p>
+          {p.camposEdicion.map((c) => (
+            <CampoFormulario key={c.k} campo={c} valores={valoresEdicion} setValores={setValoresEdicion} requerido={false} />
+          ))}
+          <button type="submit" disabled={enviando}>{enviando ? "Guardando…" : "Guardar cambios"}</button>
+          <button type="button" className="cancelar" onClick={() => setEditando(null)}>Cancelar</button>
         </form>
       )}
 
@@ -149,14 +219,23 @@ function Crud(p: CrudProps) {
           <thead>
             <tr>
               {p.cols.map((c) => <th key={c.k}>{c.label}</th>)}
-              {p.acciones && <th>Acciones</th>}
+              {tieneAcciones && <th>Acciones</th>}
             </tr>
           </thead>
           <tbody>
             {filas.map((f) => (
               <tr key={String(f.id ?? f.relacion_id)}>
                 {p.cols.map((c) => <td key={c.k}>{valor(f[c.k])}</td>)}
-                {p.acciones && <td>{p.acciones(f, ctx)}</td>}
+                {tieneAcciones && (
+                  <td>
+                    <span className="acciones">
+                      {puedeEditar && (
+                        <button type="button" onClick={() => iniciarEdicion(f)}>Editar</button>
+                      )}
+                      {p.acciones?.(f, ctx)}
+                    </span>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -243,8 +322,17 @@ export function Empleados(p: PaginaProps) {
         { k: "documento_numero", label: "Número de documento", max: 40 },
         { k: "telefono", label: "Teléfono", max: 40 },
       ]}
+      camposEdicion={[
+        { k: "codigo_empleado", label: "Código de empleado", max: 50 },
+        { k: "nombres", label: "Nombres", max: 120 },
+        { k: "apellidos", label: "Apellidos", max: 120 },
+        { k: "documento_tipo", label: "Tipo de documento", max: 20 },
+        { k: "documento_numero", label: "Número de documento", max: 40 },
+        { k: "telefono", label: "Teléfono", max: 40 },
+      ]}
+      rutaEdicion={(f) => `/api/empleados/${String(f.id)}`}
       acciones={(f, ctx) => (
-        <span className="acciones">
+        <>
           <SelectorEstado ruta={`/api/empleados/${String(f.id)}/estado`} actual={String(f.estado)} estados={["activo", "inactivo"]} ctx={ctx} />
           <button
             type="button"
@@ -256,7 +344,20 @@ export function Empleados(p: PaginaProps) {
           >
             Renovar QR
           </button>
-        </span>
+          <button
+            type="button"
+            onClick={() => {
+              if (!confirm("¿Revocar el QR activo de este empleado? No podrá validar hasta que se renueve.")) return;
+              api(`/api/empleados/${String(f.id)}/qr/revocar`, { method: "POST", token: ctx.token })
+                .then(() => ctx.aviso("QR revocado. Puedes renovarlo cuando lo necesites."))
+                .catch((e: unknown) => ctx.aviso(e instanceof ApiError && e.status === 404
+                  ? "El empleado no tiene un QR activo."
+                  : mensajeError(e)));
+            }}
+          >
+            Revocar QR
+          </button>
+        </>
       )}
     />
   );
@@ -284,6 +385,14 @@ export function Vehiculos(p: PaginaProps) {
         { k: "anio", label: "Año", tipo: "number" },
         { k: "capacidad", label: "Capacidad (pasajeros)", tipo: "number", requerido: true },
       ]}
+      camposEdicion={[
+        { k: "placa", label: "Placa", max: 20 },
+        { k: "marca", label: "Marca", max: 60 },
+        { k: "modelo", label: "Modelo", max: 60 },
+        { k: "anio", label: "Año", tipo: "number" },
+        { k: "capacidad", label: "Capacidad (pasajeros)", tipo: "number" },
+      ]}
+      rutaEdicion={(f) => `/api/vehiculos/${String(f.id)}`}
       acciones={(f, ctx) => (
         <SelectorEstado ruta={`/api/vehiculos/${String(f.id)}/estado`} actual={String(f.estado)} estados={["activo", "mantenimiento", "inactivo"]} ctx={ctx} />
       )}
@@ -315,6 +424,14 @@ export function Conductores(p: PaginaProps) {
         { k: "licencia_numero", label: "Licencia", max: 40 },
         { k: "licencia_vencimiento", label: "Vence licencia", tipo: "date" },
       ]}
+      camposEdicion={[
+        { k: "nombres", label: "Nombres", max: 120 },
+        { k: "apellidos", label: "Apellidos", max: 120 },
+        { k: "telefono", label: "Teléfono", max: 40 },
+        { k: "licencia_numero", label: "Licencia", max: 40 },
+        { k: "licencia_vencimiento", label: "Vence licencia", tipo: "date" },
+      ]}
+      rutaEdicion={(f) => `/api/conductores/${String(f.relacion_id)}`}
       acciones={(f, ctx) => (
         <SelectorEstado ruta={`/api/conductores/${String(f.relacion_id)}/estado`} actual={String(f.estado)} estados={["activo", "suspendido", "terminado"]} ctx={ctx} />
       )}
