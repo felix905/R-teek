@@ -53,12 +53,36 @@ before(async () => {
   }
 });
 
+/** auditoria y usuarios no permiten DELETE bajo RLS forzada: el propietario la quita solo dentro de esta transaccion. */
+async function borrarUsuariosDePrueba() {
+  const c = await admin.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SELECT set_config('app.plataforma','on',true)");
+    await c.query("ALTER TABLE auditoria NO FORCE ROW LEVEL SECURITY");
+    await c.query("ALTER TABLE usuarios NO FORCE ROW LEVEL SECURITY");
+    await c.query(
+      "DELETE FROM auditoria WHERE actor_usuario_id IN (SELECT id FROM usuarios WHERE email LIKE $1) OR empresa_id IN (SELECT id FROM empresas WHERE identificador_fiscal LIKE $2)",
+      [patron, `%${sfx}`],
+    );
+    await c.query("DELETE FROM usuarios WHERE email LIKE $1", [patron]);
+    await c.query("ALTER TABLE usuarios FORCE ROW LEVEL SECURITY");
+    await c.query("ALTER TABLE auditoria FORCE ROW LEVEL SECURITY");
+    await c.query("COMMIT");
+  } catch (e) {
+    await c.query("ROLLBACK");
+    process.exitCode = 1;
+    console.error("LIMPIEZA DE PRUEBAS FALLO:", e);
+  } finally {
+    c.release();
+  }
+}
 after(async () => {
   await sql("DELETE FROM sesiones WHERE usuario_id IN (SELECT id FROM usuarios WHERE email LIKE $1)", [patron]);
   await sql("DELETE FROM usuario_roles WHERE usuario_id IN (SELECT id FROM usuarios WHERE email LIKE $1)", [patron]);
   await sql("DELETE FROM membresias WHERE usuario_id IN (SELECT id FROM usuarios WHERE email LIKE $1)", [patron]);
   await sql("DELETE FROM credenciales WHERE usuario_id IN (SELECT id FROM usuarios WHERE email LIKE $1)", [patron]);
-  await sql("DELETE FROM usuarios WHERE email LIKE $1", [patron]);
+  await borrarUsuariosDePrueba();
   await sql("DELETE FROM empresa_capacidades WHERE empresa_id IN (SELECT id FROM empresas WHERE identificador_fiscal LIKE $1)", [`%${sfx}`]);
   await sql("DELETE FROM empresas WHERE identificador_fiscal LIKE $1", [`%${sfx}`]);
   await app.close();
