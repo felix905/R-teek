@@ -223,7 +223,7 @@ test("conductores: alta con relacion, visible para la transportista y duplicado 
   assert.equal((await app.inject({ method: "GET", url: "/api/conductores", headers: h(a) })).statusCode, 403);
 
   const off = await app.inject({
-    method: "PATCH", url: `/api/conductores/${crear.json().relacion_id}/estado`, headers: h(coord), payload: { estado: "inactivo" },
+    method: "PATCH", url: `/api/conductores/${crear.json().relacion_id}/estado`, headers: h(coord), payload: { estado: "suspendido" },
   });
   assert.equal(off.statusCode, 200);
 });

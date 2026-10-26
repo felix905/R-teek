@@ -257,7 +257,7 @@ export async function registrarEntidades(
   );
 
   // ---------------- Activar / desactivar (nunca se borra) ----------------
-  function rutaEstado(ruta: string, tabla: string, colEmpresa: string, entidad: string, permiso: string) {
+  function rutaEstado(ruta: string, tabla: string, colEmpresa: string, entidad: string, permiso: string, estados: string[]) {
     app.patch(
       ruta,
       {
@@ -266,7 +266,7 @@ export async function registrarEntidades(
           params: uuidParam,
           body: {
             type: "object", required: ["estado"], additionalProperties: false,
-            properties: { estado: { type: "string", enum: ["activo", "inactivo"] } },
+            properties: { estado: { type: "string", enum: estados } },
           },
         },
       },
@@ -289,7 +289,7 @@ export async function registrarEntidades(
       },
     );
   }
-  rutaEstado("/api/empleados/:id/estado", "empleados", "empresa_id", "empleado", "empleados.gestionar");
-  rutaEstado("/api/vehiculos/:id/estado", "vehiculos", "empresa_id", "vehiculo", "vehiculos.gestionar");
-  rutaEstado("/api/conductores/:id/estado", "conductor_transportista", "empresa_transportista_id", "conductor_transportista", "conductores.gestionar");
+  rutaEstado("/api/empleados/:id/estado", "empleados", "empresa_id", "empleado", "empleados.gestionar", ["activo", "inactivo"]);
+  rutaEstado("/api/vehiculos/:id/estado", "vehiculos", "empresa_id", "vehiculo", "vehiculos.gestionar", ["activo", "mantenimiento", "inactivo"]);
+  rutaEstado("/api/conductores/:id/estado", "conductor_transportista", "empresa_transportista_id", "conductor_transportista", "conductores.gestionar", ["activo", "suspendido", "terminado"]);
 }
