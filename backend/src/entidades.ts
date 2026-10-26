@@ -207,6 +207,41 @@ export async function registrarEntidades(
     },
   );
 
+  app.post(
+    "/api/empleados/:id/qr/revocar",
+    {
+      preHandler: requiere("qr.gestionar"),
+      schema: {
+        params: uuidParam,
+        body: {
+          type: ["object", "null"], additionalProperties: false,
+          properties: { motivo: { type: "string", maxLength: 200 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const s = req.sesion!;
+      const { id } = req.params as { id: string };
+      const { motivo } = (req.body ?? {}) as { motivo?: string };
+      try {
+        const ok = await withContext(ctxDe(s), async (c) => {
+          const u = await c.query(
+            `UPDATE empleado_qr SET revocado_en = now(), motivo_revocacion = $1
+              WHERE empleado_id = $2 AND revocado_en IS NULL RETURNING empresa_id`,
+            [motivo ?? null, id],
+          );
+          if (!u.rows[0]) return false;
+          await auditar(c, s, req.ip, "revocar_qr", "empleado", id, { motivo: motivo ?? null });
+          return true;
+        });
+        if (!ok) return reply.code(404).send({ error: "no_encontrado" });
+      } catch (e) {
+        return mapear(reply, e);
+      }
+      return { id, revocado: true };
+    },
+  );
+
   // ---------------- Vehiculos (empresa transportista) ----------------
   interface VehiculoBody { placa: string; marca?: string; modelo?: string; anio?: number; capacidad: number }
 
