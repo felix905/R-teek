@@ -242,6 +242,65 @@ export async function registrarEntidades(
     },
   );
 
+  app.patch(
+    "/api/empleados/:id",
+    {
+      preHandler: requiere("empleados.gestionar"),
+      schema: {
+        params: uuidParam,
+        body: {
+          type: "object", minProperties: 1, additionalProperties: false,
+          properties: {
+            codigo_empleado: { type: "string", maxLength: 50 },
+            nombres: { type: "string", minLength: 1, maxLength: 120 },
+            apellidos: { type: "string", minLength: 1, maxLength: 120 },
+            documento_tipo: { type: "string", maxLength: 20 },
+            documento_numero: { type: "string", maxLength: 40 },
+            telefono: { type: "string", maxLength: 40 },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const s = req.sesion!;
+      const { id } = req.params as { id: string };
+      const b = req.body as Partial<EmpleadoBody>;
+      if ((b.documento_tipo !== undefined) !== (b.documento_numero !== undefined)) {
+        return reply.code(400).send({ error: "documento_incompleto" });
+      }
+      const sets: string[] = [];
+      const vals: unknown[] = [];
+      const asignar = (col: string, v: unknown) => {
+        vals.push(v);
+        sets.push(`${col} = $${vals.length}`);
+      };
+      if (b.codigo_empleado !== undefined) asignar("codigo_empleado", b.codigo_empleado);
+      if (b.nombres !== undefined) asignar("nombres", b.nombres);
+      if (b.apellidos !== undefined) asignar("apellidos", b.apellidos);
+      if (b.documento_tipo !== undefined) asignar("documento_tipo", b.documento_tipo);
+      if (b.documento_numero !== undefined) asignar("documento_numero", b.documento_numero);
+      if (b.telefono !== undefined) asignar("telefono", b.telefono);
+      if (!sets.length) return reply.code(400).send({ error: "cuerpo_vacio" });
+      try {
+        const fila = await withContext(ctxDe(s), async (c) => {
+          vals.push(id);
+          const u = await c.query(
+            `UPDATE empleados SET ${sets.join(", ")} WHERE id = $${vals.length}
+             RETURNING id, empresa_id, codigo_empleado, nombres, apellidos, documento_tipo, documento_numero, telefono, estado`,
+            vals,
+          );
+          if (!u.rows[0]) return null;
+          await auditar(c, s, req.ip, "editar", "empleado", id, u.rows[0]);
+          return u.rows[0];
+        });
+        if (!fila) return reply.code(404).send({ error: "no_encontrado" });
+        return fila;
+      } catch (e) {
+        return mapear(reply, e);
+      }
+    },
+  );
+
   // ---------------- Vehiculos (empresa transportista) ----------------
   interface VehiculoBody { placa: string; marca?: string; modelo?: string; anio?: number; capacidad: number }
 
@@ -290,6 +349,63 @@ export async function registrarEntidades(
     },
   );
 
+  app.patch(
+    "/api/vehiculos/:id",
+    {
+      preHandler: requiere("vehiculos.gestionar"),
+      schema: {
+        params: uuidParam,
+        body: {
+          type: "object", minProperties: 1, additionalProperties: false,
+          properties: {
+            placa: { type: "string", minLength: 1, maxLength: 20 },
+            marca: { type: "string", maxLength: 60 },
+            modelo: { type: "string", maxLength: 60 },
+            anio: { type: "integer", minimum: 1950, maximum: 2100 },
+            capacidad: { type: "integer", minimum: 1, maximum: 100 },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const s = req.sesion!;
+      const { id } = req.params as { id: string };
+      const b = req.body as Partial<VehiculoBody>;
+      const sets: string[] = [];
+      const vals: unknown[] = [];
+      const asignar = (col: string, v: unknown) => {
+        vals.push(v);
+        sets.push(`${col} = $${vals.length}`);
+      };
+      if (b.placa !== undefined) {
+        vals.push(b.placa);
+        sets.push(`placa = upper($${vals.length})`);
+      }
+      if (b.marca !== undefined) asignar("marca", b.marca);
+      if (b.modelo !== undefined) asignar("modelo", b.modelo);
+      if (b.anio !== undefined) asignar("anio", b.anio);
+      if (b.capacidad !== undefined) asignar("capacidad", b.capacidad);
+      if (!sets.length) return reply.code(400).send({ error: "cuerpo_vacio" });
+      try {
+        const fila = await withContext(ctxDe(s), async (c) => {
+          vals.push(id);
+          const u = await c.query(
+            `UPDATE vehiculos SET ${sets.join(", ")} WHERE id = $${vals.length}
+             RETURNING id, empresa_id, placa, marca, modelo, anio, capacidad, estado`,
+            vals,
+          );
+          if (!u.rows[0]) return null;
+          await auditar(c, s, req.ip, "editar", "vehiculo", id, u.rows[0]);
+          return u.rows[0];
+        });
+        if (!fila) return reply.code(404).send({ error: "no_encontrado" });
+        return fila;
+      } catch (e) {
+        return mapear(reply, e);
+      }
+    },
+  );
+
   // ---------------- Conductores (identidad global + relacion con la transportista) ----------------
   interface ConductorBody {
     nombres: string; apellidos: string; documento_tipo: string; documento_numero: string;
@@ -299,7 +415,8 @@ export async function registrarEntidades(
   app.get("/api/conductores", { preHandler: requiere("conductores.ver") }, async (req) => {
     const r = await withContext(ctxDe(req.sesion!), (c) =>
       c.query(
-        `SELECT ct.id AS relacion_id, ct.empresa_transportista_id, ct.estado, ct.licencia_numero, ct.licencia_vencimiento,
+        `SELECT ct.id AS relacion_id, ct.empresa_transportista_id, ct.estado, ct.licencia_numero,
+                ct.licencia_vencimiento::text AS licencia_vencimiento,
                 c.id AS conductor_id, c.nombres, c.apellidos, c.documento_tipo, c.documento_numero, c.telefono
            FROM conductor_transportista ct JOIN conductores c ON c.id = ct.conductor_id
           ORDER BY c.apellidos, c.nombres`,
@@ -351,6 +468,85 @@ export async function registrarEntidades(
         return reply.code(201).send({ conductor_id: conductorId, relacion_id: relacionId });
       } catch (e) {
         // 409: documento ya registrado (posible conductor de otra transportista); lo vincula la plataforma.
+        return mapear(reply, e);
+      }
+    },
+  );
+
+  interface ConductorEdicion {
+    nombres?: string; apellidos?: string; telefono?: string;
+    licencia_numero?: string; licencia_vencimiento?: string;
+  }
+
+  app.patch(
+    "/api/conductores/:id",
+    {
+      preHandler: requiere("conductores.gestionar"),
+      schema: {
+        params: uuidParam,
+        body: {
+          type: "object", minProperties: 1, additionalProperties: false,
+          properties: {
+            nombres: { type: "string", minLength: 1, maxLength: 120 },
+            apellidos: { type: "string", minLength: 1, maxLength: 120 },
+            telefono: { type: "string", maxLength: 40 },
+            licencia_numero: { type: "string", maxLength: 40 },
+            licencia_vencimiento: { type: "string", format: "date" },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const s = req.sesion!;
+      const { id } = req.params as { id: string };
+      const b = req.body as ConductorEdicion;
+      try {
+        const fila = await withContext(ctxDe(s), async (c) => {
+          const rel = await c.query("SELECT conductor_id FROM conductor_transportista WHERE id = $1", [id]);
+          if (!rel.rows[0]) return null;
+          const conductorId = rel.rows[0].conductor_id as string;
+
+          const ctSets: string[] = [];
+          const ctVals: unknown[] = [];
+          const enRelacion = (col: string, v: unknown) => {
+            ctVals.push(v);
+            ctSets.push(`${col} = $${ctVals.length}`);
+          };
+          if (b.licencia_numero !== undefined) enRelacion("licencia_numero", b.licencia_numero);
+          if (b.licencia_vencimiento !== undefined) enRelacion("licencia_vencimiento", b.licencia_vencimiento);
+          if (ctSets.length) {
+            ctVals.push(id);
+            await c.query(`UPDATE conductor_transportista SET ${ctSets.join(", ")} WHERE id = $${ctVals.length}`, ctVals);
+          }
+
+          const cSets: string[] = [];
+          const cVals: unknown[] = [];
+          const enConductor = (col: string, v: unknown) => {
+            cVals.push(v);
+            cSets.push(`${col} = $${cVals.length}`);
+          };
+          if (b.nombres !== undefined) enConductor("nombres", b.nombres);
+          if (b.apellidos !== undefined) enConductor("apellidos", b.apellidos);
+          if (b.telefono !== undefined) enConductor("telefono", b.telefono);
+          if (cSets.length) {
+            cVals.push(conductorId);
+            await c.query(`UPDATE conductores SET ${cSets.join(", ")} WHERE id = $${cVals.length}`, cVals);
+          }
+
+          const out = await c.query(
+            `SELECT ct.id AS relacion_id, ct.empresa_transportista_id, ct.estado, ct.licencia_numero,
+                    ct.licencia_vencimiento::text AS licencia_vencimiento,
+                    c.id AS conductor_id, c.nombres, c.apellidos, c.documento_tipo, c.documento_numero, c.telefono
+               FROM conductor_transportista ct JOIN conductores c ON c.id = ct.conductor_id
+              WHERE ct.id = $1`,
+            [id],
+          );
+          await auditar(c, s, req.ip, "editar", "conductor_transportista", id, out.rows[0]);
+          return out.rows[0];
+        });
+        if (!fila) return reply.code(404).send({ error: "no_encontrado" });
+        return fila;
+      } catch (e) {
         return mapear(reply, e);
       }
     },
