@@ -1,0 +1,81 @@
+const CLAVE_SESION = "pb_sesion";
+
+export interface Sesion {
+  token: string;
+  expira_en: string;
+  usuario: { id: string; nombre: string; email: string };
+  empresa_id: string | null;
+  plataforma: boolean;
+  roles: string[];
+}
+
+export function cargarSesion(): Sesion | null {
+  try {
+    const s = sessionStorage.getItem(CLAVE_SESION);
+    return s ? (JSON.parse(s) as Sesion) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function guardarSesion(s: Sesion | null): void {
+  try {
+    if (s) sessionStorage.setItem(CLAVE_SESION, JSON.stringify(s));
+    else sessionStorage.removeItem(CLAVE_SESION);
+  } catch {
+    /* almacenamiento no disponible: la sesion vive solo en memoria */
+  }
+}
+
+export class ApiError extends Error {
+  status: number;
+  codigo: string;
+  constructor(status: number, codigo: string) {
+    super(codigo);
+    this.status = status;
+    this.codigo = codigo;
+  }
+}
+
+interface Opciones {
+  method?: string;
+  body?: unknown;
+  token?: string;
+}
+
+export async function api<T>(ruta: string, o: Opciones = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (o.body !== undefined) headers["content-type"] = "application/json";
+  if (o.token) headers.authorization = `Bearer ${o.token}`;
+  const r = await fetch(ruta, {
+    method: o.method ?? "GET",
+    headers,
+    body: o.body !== undefined ? JSON.stringify(o.body) : undefined,
+  });
+  if (r.status === 204) return undefined as T;
+  const datos: unknown = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const codigo = (datos as { error?: string }).error ?? "error";
+    throw new ApiError(r.status, codigo);
+  }
+  return datos as T;
+}
+
+const MENSAJES: Record<string, string> = {
+  credenciales_invalidas: "Correo o clave incorrectos.",
+  sin_permiso: "No tienes permiso para esta acción.",
+  duplicado: "Ya existe un registro igual.",
+  empresa_duplicada: "Ya existe una empresa con ese identificador fiscal.",
+  regla_incumplida: "El dato no cumple las reglas del sistema.",
+  no_encontrado: "No se encontró el registro.",
+  empresa_requerida: "Tu usuario no tiene una empresa asociada.",
+  error_interno: "Error interno. Inténtalo de nuevo.",
+};
+
+export function mensajeError(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.status === 429) return "Demasiados intentos. Espera un minuto.";
+    return MENSAJES[e.codigo] ?? "No se pudo completar la acción.";
+  }
+  return "No se pudo conectar con el servidor.";
+}
