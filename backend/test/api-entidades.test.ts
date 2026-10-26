@@ -28,6 +28,24 @@ async function sql(q: string, p: unknown[] = []) {
   }
 }
 
+/** Limpieza de pruebas: el dueño quita FORCE RLS solo dentro de la transaccion y lo restituye antes del COMMIT. */
+async function limpiar(tabla: string, donde: string, p: unknown[] = []) {
+  const c = await admin.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SELECT set_config('app.plataforma','on',true)");
+    await c.query(`ALTER TABLE ${tabla} NO FORCE ROW LEVEL SECURITY`);
+    await c.query(`DELETE FROM ${tabla} WHERE ${donde}`, p);
+    await c.query(`ALTER TABLE ${tabla} FORCE ROW LEVEL SECURITY`);
+    await c.query("COMMIT");
+  } catch (e) {
+    await c.query("ROLLBACK");
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
 const app = await buildApp({ loginMax: 1000, logger: false });
 const ids: Record<string, string> = {};
 
@@ -68,19 +86,20 @@ before(async () => {
 after(async () => {
   const emp = "(SELECT id FROM empresas WHERE identificador_fiscal LIKE $1)";
   const usr = "(SELECT id FROM usuarios WHERE email LIKE $1)";
-  await sql(`DELETE FROM auditoria WHERE empresa_id IN ${emp}`, [`%-${sfx}`]);
-  await sql(`DELETE FROM empleado_qr WHERE empresa_id IN ${emp}`, [`%-${sfx}`]);
-  await sql(`DELETE FROM empleados WHERE empresa_id IN ${emp}`, [`%-${sfx}`]);
-  await sql(`DELETE FROM vehiculos WHERE empresa_id IN ${emp}`, [`%-${sfx}`]);
-  await sql(`DELETE FROM conductor_transportista WHERE empresa_transportista_id IN ${emp}`, [`%-${sfx}`]);
-  await sql("DELETE FROM conductores WHERE documento_numero LIKE $1", [`%-${sfx}`]);
-  await sql(`DELETE FROM sesiones WHERE usuario_id IN ${usr}`, [patron]);
-  await sql(`DELETE FROM usuario_roles WHERE usuario_id IN ${usr}`, [patron]);
-  await sql(`DELETE FROM membresias WHERE usuario_id IN ${usr}`, [patron]);
-  await sql(`DELETE FROM credenciales WHERE usuario_id IN ${usr}`, [patron]);
-  await sql("DELETE FROM usuarios WHERE email LIKE $1", [patron]);
-  await sql(`DELETE FROM empresa_capacidades WHERE empresa_id IN ${emp}`, [`%-${sfx}`]);
-  await sql("DELETE FROM empresas WHERE identificador_fiscal LIKE $1", [`%-${sfx}`]);
+  const f = [`%-${sfx}`];
+  await limpiar("auditoria", `empresa_id IN ${emp}`, f);
+  await limpiar("empleado_qr", `empresa_id IN ${emp}`, f);
+  await limpiar("empleados", `empresa_id IN ${emp}`, f);
+  await limpiar("vehiculos", `empresa_id IN ${emp}`, f);
+  await limpiar("conductor_transportista", `empresa_transportista_id IN ${emp}`, f);
+  await limpiar("conductores", "documento_numero LIKE $1", f);
+  await limpiar("sesiones", `usuario_id IN ${usr}`, [patron]);
+  await limpiar("usuario_roles", `usuario_id IN ${usr}`, [patron]);
+  await limpiar("membresias", `usuario_id IN ${usr}`, [patron]);
+  await limpiar("credenciales", `usuario_id IN ${usr}`, [patron]);
+  await limpiar("usuarios", "email LIKE $1", [patron]);
+  await limpiar("empresa_capacidades", `empresa_id IN ${emp}`, f);
+  await limpiar("empresas", "identificador_fiscal LIKE $1", f);
   await app.close();
   await admin.end();
   await pool.end();
