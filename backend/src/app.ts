@@ -2,6 +2,7 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } from "fastify";
 import { hashPassword, hashToken, nuevoToken, verifyPassword } from "./auth.js";
 import { pool, withContext, type Ctx } from "./db.js";
+import { registrarEntidades } from "./entidades.js";
 
 interface RolSesion {
   nombre: string;
@@ -9,7 +10,7 @@ interface RolSesion {
   empresa_id: string | null;
 }
 
-interface Sesion {
+export interface Sesion {
   sesionId: string;
   usuarioId: string;
   nombre: string;
@@ -280,6 +281,8 @@ export async function buildApp(opts: AppOpts = {}) {
       }
     },
   );
+
+  await registrarEntidades(app, autenticar, ctxDe);
 
   return app;
 }
