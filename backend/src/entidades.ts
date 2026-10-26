@@ -51,14 +51,79 @@ export async function registrarEntidades(
     return new Set(r.rows.map((x) => x.codigo as string));
   }
 
-  /** preHandler: autentica y exige un permiso. */
-  const requiere = (codigo: string) => async (req: FastifyRequest, reply: FastifyReply) => {
+  /** preHandler: autentica y exige al menos uno de los permisos indicados. */
+  const requiere = (...codigos: string[]) => async (req: FastifyRequest, reply: FastifyReply) => {
     await autenticar(req, reply);
     if (reply.sent) return reply;
-    if (!(await permisosDe(req.sesion!)).has(codigo)) return reply.code(403).send(SIN_PERMISO);
+    const tiene = await permisosDe(req.sesion!);
+    if (!codigos.some((c) => tiene.has(c))) return reply.code(403).send(SIN_PERMISO);
   };
 
   const sinEmpresa = (reply: FastifyReply) => reply.code(400).send({ error: "empresa_requerida" });
+
+  // ---------------- Acuerdos cliente <-> transportista ----------------
+  interface AcuerdoBody {
+    empresa_cliente_id: string; empresa_transportista_id: string;
+    referencia?: string; vigente_desde?: string; vigente_hasta?: string;
+  }
+
+  app.get("/api/acuerdos", { preHandler: requiere("acuerdos.ver", "acuerdos.gestionar") }, async (req) => {
+    const r = await withContext(ctxDe(req.sesion!), (c) =>
+      c.query(
+        `SELECT a.id, a.estado, a.referencia, a.vigente_desde::text AS vigente_desde,
+                a.vigente_hasta::text AS vigente_hasta,
+                a.empresa_cliente_id, ec.razon_social AS empresa_cliente_nombre,
+                a.empresa_transportista_id, et.razon_social AS empresa_transportista_nombre
+           FROM acuerdos_transporte a
+           JOIN empresas ec ON ec.id = a.empresa_cliente_id
+           JOIN empresas et ON et.id = a.empresa_transportista_id
+          ORDER BY a.estado, ec.razon_social, et.razon_social`,
+      ),
+    );
+    return r.rows;
+  });
+
+  app.post(
+    "/api/acuerdos",
+    {
+      preHandler: requiere("acuerdos.gestionar"),
+      schema: {
+        body: {
+          type: "object", required: ["empresa_cliente_id", "empresa_transportista_id"], additionalProperties: false,
+          properties: {
+            empresa_cliente_id: { type: "string", format: "uuid" },
+            empresa_transportista_id: { type: "string", format: "uuid" },
+            referencia: { type: "string", maxLength: 200 },
+            vigente_desde: { type: "string", format: "date" },
+            vigente_hasta: { type: "string", format: "date" },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const s = req.sesion!;
+      const b = req.body as AcuerdoBody;
+      try {
+        const id = await withContext(ctxDe(s), async (c) => {
+          const r = await c.query(
+            `INSERT INTO acuerdos_transporte (empresa_cliente_id, empresa_transportista_id, referencia, vigente_desde, vigente_hasta)
+             VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+            [b.empresa_cliente_id, b.empresa_transportista_id, b.referencia ?? null, b.vigente_desde ?? null, b.vigente_hasta ?? null],
+          );
+          await auditar(c, s, req.ip, "crear", "acuerdo", r.rows[0].id, {
+            empresa_cliente_id: b.empresa_cliente_id,
+            empresa_transportista_id: b.empresa_transportista_id,
+            referencia: b.referencia ?? null,
+            estado: "vigente",
+          });
+          return r.rows[0].id as string;
+        });
+        return reply.code(201).send({ id });
+      } catch (e) {
+        return mapear(reply, e);
+      }
+    },
+  );
 
   // ---------------- Empleados (empresa cliente) ----------------
   interface EmpleadoBody {
@@ -289,6 +354,7 @@ export async function registrarEntidades(
       },
     );
   }
+  rutaEstado("/api/acuerdos/:id/estado", "acuerdos_transporte", "empresa_transportista_id", "acuerdo", "acuerdos.gestionar", ["vigente", "suspendido", "terminado"]);
   rutaEstado("/api/empleados/:id/estado", "empleados", "empresa_id", "empleado", "empleados.gestionar", ["activo", "inactivo"]);
   rutaEstado("/api/vehiculos/:id/estado", "vehiculos", "empresa_id", "vehiculo", "vehiculos.gestionar", ["activo", "mantenimiento", "inactivo"]);
   rutaEstado("/api/conductores/:id/estado", "conductor_transportista", "empresa_transportista_id", "conductor_transportista", "conductores.gestionar", ["activo", "suspendido", "terminado"]);
