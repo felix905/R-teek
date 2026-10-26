@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, cargarSesion, guardarSesion, mensajeError, type Sesion } from "./api";
-import { Conductores, Empleados, Empresas, Vehiculos } from "./Paginas";
+import { Acuerdos, Conductores, Empleados, Empresas, Vehiculos } from "./Paginas";
 import "./App.css";
 
 type Salud = "cargando" | "ok" | "error";
@@ -75,6 +75,12 @@ export default function App() {
 
   const tabs: { id: string; label: string }[] = [];
   if (sesion.plataforma) tabs.push({ id: "empresas", label: "Empresas" });
+  if (
+    sesion.plataforma
+    || sesion.roles.some((r) => r === "supervisor_empresa_cliente" || r === "coordinador_transporte" || r === "administrador_transportista")
+  ) {
+    tabs.push({ id: "acuerdos", label: "Acuerdos" });
+  }
   if (sesion.roles.includes("supervisor_empresa_cliente")) tabs.push({ id: "empleados", label: "Empleados" });
   if (sesion.roles.some((r) => r === "coordinador_transporte" || r === "administrador_transportista")) {
     tabs.push({ id: "vehiculos", label: "Vehículos" }, { id: "conductores", label: "Conductores" });
@@ -107,6 +113,7 @@ export default function App() {
       <main>
         {tabs.length === 0 && <p className="vacio">Tu usuario no tiene secciones disponibles todavía.</p>}
         {activa === "empresas" && <Empresas sesion={sesion} onExpira={salir} />}
+        {activa === "acuerdos" && <Acuerdos sesion={sesion} onExpira={salir} />}
         {activa === "empleados" && <Empleados sesion={sesion} onExpira={salir} />}
         {activa === "vehiculos" && <Vehiculos sesion={sesion} onExpira={salir} />}
         {activa === "conductores" && <Conductores sesion={sesion} onExpira={salir} />}

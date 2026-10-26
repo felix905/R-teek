@@ -3,12 +3,18 @@ import { api, ApiError, mensajeError, type Sesion } from "./api";
 
 type Fila = Record<string, string | number | boolean | null>;
 
+interface OpcionValor {
+  valor: string;
+  etiqueta: string;
+}
+
 interface Campo {
   k: string;
   label: string;
   tipo?: "text" | "number" | "date" | "select";
   requerido?: boolean;
   opciones?: string[];
+  opcionesValor?: OpcionValor[];
   max?: number;
 }
 
@@ -31,6 +37,8 @@ interface CrudProps {
   ruta: string;
   cols: Col[];
   campos: Campo[];
+  ocultarFormulario?: boolean;
+  mensajeErrorForm?: (e: unknown) => string;
   armar?: (b: Record<string, unknown>) => Record<string, unknown>;
   acciones?: (f: Fila, ctx: CtxAccion) => ReactNode;
 }
@@ -89,7 +97,7 @@ function Crud(p: CrudProps) {
       await cargar();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) onExpira();
-      else setError(mensajeError(e));
+      else setError((p.mensajeErrorForm ?? mensajeError)(e));
     } finally {
       setEnviando(false);
     }
@@ -102,32 +110,36 @@ function Crud(p: CrudProps) {
       <h2>{p.titulo}</h2>
       {p.ayuda && <p className="ayuda">{p.ayuda}</p>}
 
-      <form className="formulario" onSubmit={(e) => void enviar(e)}>
-        {p.campos.map((c) => (
-          <label key={c.k}>
-            <span>{c.label}{c.requerido ? " *" : ""}</span>
-            {c.tipo === "select" ? (
-              <select
-                required={c.requerido}
-                value={valores[c.k] ?? ""}
-                onChange={(e) => setValores({ ...valores, [c.k]: e.target.value })}
-              >
-                <option value="">Seleccione…</option>
-                {c.opciones?.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
-            ) : (
-              <input
-                type={c.tipo ?? "text"}
-                required={c.requerido}
-                maxLength={c.max}
-                value={valores[c.k] ?? ""}
-                onChange={(e) => setValores({ ...valores, [c.k]: e.target.value })}
-              />
-            )}
-          </label>
-        ))}
-        <button type="submit" disabled={enviando}>{enviando ? "Guardando…" : "Agregar"}</button>
-      </form>
+      {!p.ocultarFormulario && (
+        <form className="formulario" onSubmit={(e) => void enviar(e)}>
+          {p.campos.map((c) => (
+            <label key={c.k}>
+              <span>{c.label}{c.requerido ? " *" : ""}</span>
+              {c.tipo === "select" ? (
+                <select
+                  required={c.requerido}
+                  value={valores[c.k] ?? ""}
+                  onChange={(e) => setValores({ ...valores, [c.k]: e.target.value })}
+                >
+                  <option value="">Seleccione…</option>
+                  {c.opcionesValor
+                    ? c.opcionesValor.map((o) => <option key={o.valor} value={o.valor}>{o.etiqueta}</option>)
+                    : c.opciones?.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              ) : (
+                <input
+                  type={c.tipo ?? "text"}
+                  required={c.requerido}
+                  maxLength={c.max}
+                  value={valores[c.k] ?? ""}
+                  onChange={(e) => setValores({ ...valores, [c.k]: e.target.value })}
+                />
+              )}
+            </label>
+          ))}
+          <button type="submit" disabled={enviando}>{enviando ? "Guardando…" : "Agregar"}</button>
+        </form>
+      )}
 
       {error && <p className="error" role="alert">{error}</p>}
       {aviso && <p className="aviso" role="status">{aviso}</p>}
@@ -161,13 +173,15 @@ interface PaginaProps {
   onExpira: () => void;
 }
 
-function SelectorEstado(p: { ruta: string; actual: string; estados: string[]; ctx: CtxAccion }) {
+function SelectorEstado(p: {
+  ruta: string; actual: string; estados: string[]; ctx: CtxAccion; alError?: (e: unknown) => string;
+}) {
   async function cambiar(nuevo: string) {
     try {
       await api(p.ruta, { method: "PATCH", body: { estado: nuevo }, token: p.ctx.token });
       p.ctx.recargar();
     } catch (e) {
-      p.ctx.aviso(mensajeError(e));
+      p.ctx.aviso((p.alError ?? mensajeError)(e));
     }
   }
   return (
@@ -304,6 +318,69 @@ export function Conductores(p: PaginaProps) {
       acciones={(f, ctx) => (
         <SelectorEstado ruta={`/api/conductores/${String(f.relacion_id)}/estado`} actual={String(f.estado)} estados={["activo", "suspendido", "terminado"]} ctx={ctx} />
       )}
+    />
+  );
+}
+
+interface EmpresaOpcion {
+  id: string;
+  razon_social: string;
+}
+
+export function Acuerdos(p: PaginaProps) {
+  const [empresas, setEmpresas] = useState<OpcionValor[]>([]);
+
+  useEffect(() => {
+    api<EmpresaOpcion[]>("/api/empresas", { token: p.sesion.token })
+      .then((xs) => setEmpresas(xs.map((x) => ({ valor: x.id, etiqueta: x.razon_social }))))
+      .catch(() => setEmpresas([]));
+  }, [p.sesion.token]);
+
+  const soloPlataforma = p.sesion.plataforma;
+  const explicarError = (e: unknown) => {
+    if (e instanceof ApiError) {
+      if (e.status === 403) return "Solo la plataforma puede crear o cambiar acuerdos.";
+      if (e.status === 409) return "Ya existe un acuerdo vigente para esa pareja de empresas.";
+      if (e.status === 422) {
+        return "La empresa elegida no tiene la capacidad requerida (cliente o transportista) o las fechas no son válidas.";
+      }
+    }
+    return mensajeError(e);
+  };
+
+  return (
+    <Crud
+      sesion={p.sesion}
+      onExpira={p.onExpira}
+      titulo="Acuerdos"
+      ayuda="Relación entre una empresa cliente y una transportista. Solo la plataforma crea acuerdos y cambia su estado."
+      ruta="/api/acuerdos"
+      ocultarFormulario={!soloPlataforma}
+      mensajeErrorForm={explicarError}
+      cols={[
+        { k: "empresa_cliente_nombre", label: "Cliente" },
+        { k: "empresa_transportista_nombre", label: "Transportista" },
+        { k: "referencia", label: "Referencia" },
+        { k: "vigente_desde", label: "Desde" },
+        { k: "vigente_hasta", label: "Hasta" },
+        { k: "estado", label: "Estado" },
+      ]}
+      campos={[
+        { k: "empresa_cliente_id", label: "Empresa cliente", tipo: "select", requerido: true, opcionesValor: empresas },
+        { k: "empresa_transportista_id", label: "Empresa transportista", tipo: "select", requerido: true, opcionesValor: empresas },
+        { k: "referencia", label: "Referencia", max: 200 },
+        { k: "vigente_desde", label: "Vigente desde", tipo: "date" },
+        { k: "vigente_hasta", label: "Vigente hasta", tipo: "date" },
+      ]}
+      acciones={soloPlataforma ? (f, ctx) => (
+        <SelectorEstado
+          ruta={`/api/acuerdos/${String(f.id)}/estado`}
+          actual={String(f.estado)}
+          estados={["vigente", "suspendido", "terminado"]}
+          ctx={ctx}
+          alError={explicarError}
+        />
+      ) : undefined}
     />
   );
 }

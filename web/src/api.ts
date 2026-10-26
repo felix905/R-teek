@@ -75,6 +75,7 @@ const MENSAJES: Record<string, string> = {
 export function mensajeError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 429) return "Demasiados intentos. Espera un minuto.";
+    if (e.status === 400) return "Revisa los datos: falta un campo obligatorio o el formato no es válido.";
     return MENSAJES[e.codigo] ?? "No se pudo completar la acción.";
   }
   return "No se pudo conectar con el servidor.";
