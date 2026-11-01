@@ -57,6 +57,8 @@ input, select {
   padding: 0.75rem 1rem; background: var(--superficie); border-bottom: 1px solid var(--borde);
 }
 .usuario { display: flex; gap: 0.75rem; align-items: center; color: var(--suave); }
+.contexto { display: flex; gap: 0.4rem; align-items: center; }
+.contexto select { width: auto; }
 .pill { margin-left: 0.75rem; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.8rem; border: 1px solid var(--borde); }
 .pill.ok { color: var(--ok); }
 .pill.error { color: var(--mal); }
@@ -88,4 +90,5 @@ tr:last-child td { border-bottom: 0; }
 .vacio { padding: 1rem; margin: 0; }
 .acciones { display: flex; gap: 0.5rem; align-items: center; }
 .acciones select { width: auto; }
+.acciones button.activa { background: var(--acento); color: var(--acento-texto); border-color: var(--acento); }
 td select { width: auto; }

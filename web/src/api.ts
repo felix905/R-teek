@@ -1,12 +1,25 @@
 const CLAVE_SESION = "pb_sesion";
 
-export interface Sesion {
-  token: string;
-  expira_en: string;
+export interface EmpresaSesion {
+  id: string;
+  razon_social: string;
+  nombre_comercial: string | null;
+  capacidades: string[];
+}
+
+export interface VistaSesion {
   usuario: { id: string; nombre: string; email: string };
   empresa_id: string | null;
+  empresa: EmpresaSesion | null;
+  empresas: EmpresaSesion[];
   plataforma: boolean;
   roles: string[];
+  permisos: string[];
+}
+
+export interface Sesion extends VistaSesion {
+  token: string;
+  expira_en?: string;
 }
 
 export function cargarSesion(): Sesion | null {
@@ -71,6 +84,21 @@ const MENSAJES: Record<string, string> = {
   empresa_requerida: "Tu usuario no tiene una empresa asociada.",
   documento_incompleto: "Indica el tipo y el número de documento juntos, o deja ambos vacíos.",
   cuerpo_vacio: "Indica al menos un campo para guardar.",
+  rol_incompatible: "El rol no corresponde al tipo de empresa seleccionada.",
+  rol_invalido: "El rol indicado no es válido.",
+  no_puedes_modificarte: "No puedes desactivar tu propio acceso.",
+  acuerdo_no_vigente: "No hay un acuerdo vigente entre la transportista y el cliente para esa fecha.",
+  ruta_requerida: "Este tipo de servicio requiere una ruta.",
+  origen_destino_requeridos: "Indica origen y destino cuando el servicio no usa una ruta fija.",
+  horario_no_corresponde: "El horario no pertenece a la ruta seleccionada.",
+  transicion_invalida: "La operación no es válida en el estado actual.",
+  asignacion_duplicada: "Ese servicio ya tiene una asignación vigente.",
+  conductor_ocupado: "El conductor ya tiene otro servicio en ese horario.",
+  vehiculo_ocupado: "El vehículo ya tiene otro servicio en ese horario.",
+  conductor_no_disponible: "El conductor no está activo o su licencia está vencida.",
+  vehiculo_no_disponible: "El vehículo no está disponible.",
+  servicio_cancelado: "El servicio está cancelado.",
+  motivo_requerido: "Indica el motivo del rechazo.",
   error_interno: "Error interno. Inténtalo de nuevo.",
 };
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, cargarSesion, guardarSesion, mensajeError, type Sesion } from "./api";
-import { Acuerdos, Conductores, Empleados, Empresas, Vehiculos } from "./Paginas";
+import { api, ApiError, cargarSesion, guardarSesion, mensajeError, type Sesion, type VistaSesion } from "./api";
+import { Acuerdos, Asignaciones, Clientes, Conductores, Empleados, Empresas, MisServicios, Rutas, Servicios, Usuarios, Vehiculos } from "./Paginas";
 import "./App.css";
 
 type Salud = "cargando" | "ok" | "error";
@@ -26,7 +26,7 @@ function Login(p: { onEntrar: (s: Sesion) => void }) {
 
   return (
     <main className="login">
-      <h1>PB Transporte</h1>
+      <h1>Transruta</h1>
       <p className="ayuda">Inicia sesión para continuar.</p>
       <form onSubmit={(e) => void enviar(e)}>
         <label>
@@ -48,6 +48,7 @@ export default function App() {
   const [sesion, setSesion] = useState<Sesion | null>(cargarSesion);
   const [tab, setTab] = useState("");
   const [salud, setSalud] = useState<Salud>("cargando");
+  const [errorContexto, setErrorContexto] = useState<string | null>(null);
 
   useEffect(() => {
     api<{ base: string }>("/api/salud")
@@ -67,40 +68,97 @@ export default function App() {
     setTab("");
   }, []);
 
+  useEffect(() => {
+    if (!sesion) return;
+    let vivo = true;
+    api<VistaSesion>("/api/me", { token: sesion.token })
+      .then((v) => {
+        if (!vivo) return;
+        setSesion((actual) => {
+          if (!actual || actual.token !== sesion.token) return actual;
+          const nueva = { ...actual, ...v };
+          guardarSesion(nueva);
+          return nueva;
+        });
+      })
+      .catch((e: unknown) => {
+        if (vivo && e instanceof ApiError && e.status === 401) salir();
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [sesion?.token, salir]);
+
+  const cambiarEmpresa = useCallback(async (empresaId: string) => {
+    if (!sesion) return;
+    setErrorContexto(null);
+    try {
+      const v = await api<VistaSesion>("/api/auth/cambiar-empresa", {
+        method: "POST",
+        body: { empresaId },
+        token: sesion.token,
+      });
+      const nueva = { ...sesion, ...v };
+      guardarSesion(nueva);
+      setSesion(nueva);
+      setTab("");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) salir();
+      else setErrorContexto(mensajeError(e));
+    }
+  }, [sesion, salir]);
+
   if (!sesion) return <Login onEntrar={entrar} />;
 
   const cerrarSesion = () => {
     api("/api/auth/logout", { method: "POST", token: sesion.token }).catch(() => undefined).finally(salir);
   };
 
+  const permisos = sesion.permisos ?? [];
+  const empresas = sesion.empresas ?? [];
+  const tiene = (...codigos: string[]) => codigos.some((c) => permisos.includes(c));
+
   const tabs: { id: string; label: string }[] = [];
   if (sesion.plataforma) tabs.push({ id: "empresas", label: "Empresas" });
-  if (
-    sesion.plataforma
-    || sesion.roles.some((r) => r === "supervisor_empresa_cliente" || r === "coordinador_transporte" || r === "administrador_transportista")
-  ) {
+  if (!sesion.plataforma && tiene("clientes.ver", "clientes.gestionar")) tabs.push({ id: "clientes", label: "Clientes" });
+  if (sesion.plataforma || tiene("acuerdos.ver", "acuerdos.gestionar", "acuerdos.gestionar_propios")) {
     tabs.push({ id: "acuerdos", label: "Acuerdos" });
   }
-  if (sesion.roles.includes("supervisor_empresa_cliente")) tabs.push({ id: "empleados", label: "Empleados" });
-  if (sesion.roles.some((r) => r === "coordinador_transporte" || r === "administrador_transportista")) {
-    tabs.push({ id: "vehiculos", label: "Vehículos" }, { id: "conductores", label: "Conductores" });
-  }
+  if (tiene("empleados.ver", "empleados.gestionar")) tabs.push({ id: "empleados", label: "Empleados" });
+  if (tiene("vehiculos.ver", "vehiculos.gestionar")) tabs.push({ id: "vehiculos", label: "Vehículos" });
+  if (tiene("conductores.ver", "conductores.gestionar")) tabs.push({ id: "conductores", label: "Conductores" });
+  if (tiene("rutas.ver", "rutas.gestionar")) tabs.push({ id: "rutas", label: "Rutas" });
+  if (sesion.plataforma || tiene("servicios.ver", "servicios.gestionar")) tabs.push({ id: "servicios", label: "Servicios" });
+  if (sesion.plataforma || tiene("asignaciones.ver", "asignaciones.gestionar")) tabs.push({ id: "asignaciones", label: "Asignaciones" });
+  if (tiene("conductor.perfil_propio")) tabs.push({ id: "mis-servicios", label: "Mis servicios" });
+  if (sesion.plataforma || tiene("usuarios.ver", "usuarios.gestionar")) tabs.push({ id: "usuarios", label: "Usuarios" });
   const activa = tabs.find((t) => t.id === tab)?.id ?? tabs[0]?.id;
 
   return (
     <div className="app">
       <header>
         <div>
-          <strong>PB Transporte</strong>
+          <strong>Transruta</strong>
+          <span className="pill">{sesion.plataforma ? "Plataforma" : sesion.empresa?.razon_social ?? "Sin empresa"}</span>
           <span className={`pill ${salud}`}>
             {salud === "ok" ? "Sistema en línea" : salud === "error" ? "Sistema con problemas" : "Comprobando…"}
           </span>
         </div>
         <div className="usuario">
+          {empresas.length > 1 && (
+            <label className="contexto">
+              <span>Empresa</span>
+              <select value={sesion.empresa_id ?? ""} onChange={(e) => void cambiarEmpresa(e.target.value)}>
+                {empresas.map((e) => <option key={e.id} value={e.id}>{e.razon_social}</option>)}
+              </select>
+            </label>
+          )}
           <span>{sesion.usuario.nombre} · {sesion.roles.map((r) => r.replace(/_/g, " ")).join(", ") || "sin rol"}</span>
           <button type="button" onClick={cerrarSesion}>Salir</button>
         </div>
       </header>
+
+      {errorContexto && <p className="error" role="alert">{errorContexto}</p>}
 
       <nav aria-label="Secciones">
         {tabs.map((t) => (
@@ -113,10 +171,16 @@ export default function App() {
       <main>
         {tabs.length === 0 && <p className="vacio">Tu usuario no tiene secciones disponibles todavía.</p>}
         {activa === "empresas" && <Empresas sesion={sesion} onExpira={salir} />}
+        {activa === "clientes" && <Clientes sesion={sesion} onExpira={salir} />}
         {activa === "acuerdos" && <Acuerdos sesion={sesion} onExpira={salir} />}
         {activa === "empleados" && <Empleados sesion={sesion} onExpira={salir} />}
         {activa === "vehiculos" && <Vehiculos sesion={sesion} onExpira={salir} />}
         {activa === "conductores" && <Conductores sesion={sesion} onExpira={salir} />}
+        {activa === "rutas" && <Rutas sesion={sesion} onExpira={salir} />}
+        {activa === "servicios" && <Servicios sesion={sesion} onExpira={salir} />}
+        {activa === "asignaciones" && <Asignaciones sesion={sesion} onExpira={salir} />}
+        {activa === "mis-servicios" && <MisServicios sesion={sesion} onExpira={salir} />}
+        {activa === "usuarios" && <Usuarios sesion={sesion} onExpira={salir} />}
       </main>
     </div>
   );
