@@ -2095,3 +2095,289 @@ export function Acuerdos(p: PaginaProps) {
     />
   );
 }
+
+interface SolicitudServicioFila {
+  id: string;
+  empresa_cliente_nombre: string;
+  empresa_transportista_nombre: string;
+  acuerdo_id: string;
+  tipo: string;
+  fecha_servicio: string;
+  hora_salida: string;
+  hora_llegada_estimada: string | null;
+  origen_nombre: string;
+  destino_nombre: string;
+  pasajeros_cantidad: number;
+  notas: string | null;
+  estado: string;
+  motivo_decision: string | null;
+  servicio_id: string | null;
+}
+
+interface AcuerdoSolicitudOpcion {
+  acuerdo_id: string;
+  empresa_transportista_id: string;
+  empresa_transportista_nombre: string;
+}
+
+const SOLICITUD_VACIA = {
+  acuerdo_id: "",
+  tipo: "no_planificado",
+  salida: "",
+  llegada: "",
+  origen_nombre: "",
+  destino_nombre: "",
+  pasajeros_cantidad: "1",
+  notas: "",
+};
+
+export function SolicitudesServicio(p: PaginaProps) {
+  const permisos = p.sesion.permisos ?? [];
+  const puedeSolicitar = permisos.includes("solicitudes_servicio.crear");
+  const puedeGestionar = permisos.includes("solicitudes_servicio.gestionar");
+  const [filas, setFilas] = useState<SolicitudServicioFila[]>([]);
+  const [acuerdos, setAcuerdos] = useState<AcuerdoSolicitudOpcion[]>([]);
+  const [rutas, setRutas] = useState<RutaOpcion[]>([]);
+  const [form, setForm] = useState(SOLICITUD_VACIA);
+  const [rutasPorSolicitud, setRutasPorSolicitud] = useState<Record<string, string>>({});
+  const [cargando, setCargando] = useState(true);
+  const [ocupada, setOcupada] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  const fallo = (e: unknown) => {
+    if (e instanceof ApiError && e.status === 401) p.onExpira();
+    else setError(mensajeError(e));
+  };
+
+  const cargar = useCallback(async () => {
+    setCargando(true);
+    try {
+      setFilas(await api<SolicitudServicioFila[]>("/api/solicitudes-servicio", { token: p.sesion.token }));
+      setError(null);
+    } catch (e) {
+      fallo(e);
+    } finally {
+      setCargando(false);
+    }
+  }, [p.sesion.token, p.onExpira]);
+
+  useEffect(() => {
+    void cargar();
+  }, [cargar]);
+
+  useEffect(() => {
+    if (puedeSolicitar) {
+      api<AcuerdoSolicitudOpcion[]>("/api/solicitudes-servicio/acuerdos", { token: p.sesion.token })
+        .then(setAcuerdos)
+        .catch(fallo);
+    }
+    if (puedeGestionar) {
+      api<RutaOpcion[]>("/api/rutas", { token: p.sesion.token })
+        .then(setRutas)
+        .catch(fallo);
+    }
+  }, [puedeSolicitar, puedeGestionar, p.sesion.token, p.onExpira]);
+
+  async function solicitar(ev: FormEvent) {
+    ev.preventDefault();
+    setError(null);
+    setAviso(null);
+    if (form.llegada && new Date(form.llegada) < new Date(form.salida)) {
+      setError("La llegada estimada no puede ser anterior a la salida.");
+      return;
+    }
+    setOcupada("crear");
+    try {
+      await api("/api/solicitudes-servicio", {
+        method: "POST",
+        token: p.sesion.token,
+        body: {
+          acuerdo_id: form.acuerdo_id,
+          tipo: form.tipo,
+          fecha_servicio: form.salida.slice(0, 10),
+          hora_salida: new Date(form.salida).toISOString(),
+          ...(form.llegada ? { hora_llegada_estimada: new Date(form.llegada).toISOString() } : {}),
+          origen_nombre: form.origen_nombre.trim(),
+          destino_nombre: form.destino_nombre.trim(),
+          pasajeros_cantidad: Number(form.pasajeros_cantidad),
+          ...(form.notas.trim() ? { notas: form.notas.trim() } : {}),
+        },
+      });
+      setForm(SOLICITUD_VACIA);
+      setAviso("Solicitud enviada al transportista.");
+      await cargar();
+    } catch (e) {
+      fallo(e);
+    } finally {
+      setOcupada(null);
+    }
+  }
+
+  async function decidir(f: SolicitudServicioFila, estado: "aceptada" | "rechazada") {
+    const motivo = estado === "rechazada"
+      ? window.prompt("Indica el motivo del rechazo:")?.trim()
+      : undefined;
+    if (estado === "rechazada" && !motivo) return;
+    setError(null);
+    setAviso(null);
+    setOcupada(f.id);
+    try {
+      await api(`/api/solicitudes-servicio/${f.id}/decision`, {
+        method: "PATCH",
+        token: p.sesion.token,
+        body: { estado, ...(motivo ? { motivo } : {}) },
+      });
+      setAviso(estado === "aceptada" ? "Solicitud aceptada; completa su planificación." : "Solicitud rechazada.");
+      await cargar();
+    } catch (e) {
+      fallo(e);
+    } finally {
+      setOcupada(null);
+    }
+  }
+
+  async function crearServicio(f: SolicitudServicioFila) {
+    const rutaId = rutasPorSolicitud[f.id] || undefined;
+    if (!rutaId && !["no_planificado", "traslado_especial"].includes(f.tipo)) {
+      setError("Selecciona una ruta para planificar este tipo de servicio.");
+      return;
+    }
+    setError(null);
+    setAviso(null);
+    setOcupada(f.id);
+    try {
+      await api(`/api/solicitudes-servicio/${f.id}/crear-servicio`, {
+        method: "POST",
+        token: p.sesion.token,
+        body: rutaId ? { ruta_id: rutaId } : {},
+      });
+      setAviso("Servicio creado y vinculado a la solicitud.");
+      await cargar();
+    } catch (e) {
+      fallo(e);
+    } finally {
+      setOcupada(null);
+    }
+  }
+
+  return (
+    <section>
+      <h2>Solicitudes de transporte</h2>
+      <p className="ayuda">
+        El cliente solicita traslados bajo un acuerdo; la transportista conserva la decisión y planificación operativa.
+      </p>
+
+      {puedeSolicitar && (
+        <form className="formulario" onSubmit={(e) => void solicitar(e)}>
+          <label>
+            <span>Acuerdo / transportista *</span>
+            <select required value={form.acuerdo_id} onChange={(e) => setForm({ ...form, acuerdo_id: e.target.value })}>
+              <option value="">Seleccione…</option>
+              {acuerdos.map((a) => (
+                <option key={a.acuerdo_id} value={a.acuerdo_id}>{a.empresa_transportista_nombre}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Tipo solicitado *</span>
+            <select required value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })}>
+              {TIPOS_SERVICIO.map((t) => <option key={t.valor} value={t.valor}>{t.etiqueta}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>Salida solicitada *</span>
+            <input type="datetime-local" required value={form.salida} onChange={(e) => setForm({ ...form, salida: e.target.value })} />
+          </label>
+          <label>
+            <span>Llegada estimada</span>
+            <input type="datetime-local" value={form.llegada} onChange={(e) => setForm({ ...form, llegada: e.target.value })} />
+          </label>
+          <label>
+            <span>Origen *</span>
+            <input required maxLength={200} value={form.origen_nombre} onChange={(e) => setForm({ ...form, origen_nombre: e.target.value })} />
+          </label>
+          <label>
+            <span>Destino *</span>
+            <input required maxLength={200} value={form.destino_nombre} onChange={(e) => setForm({ ...form, destino_nombre: e.target.value })} />
+          </label>
+          <label>
+            <span>Pasajeros *</span>
+            <input type="number" min={1} max={10000} required value={form.pasajeros_cantidad} onChange={(e) => setForm({ ...form, pasajeros_cantidad: e.target.value })} />
+          </label>
+          <label className="ancho">
+            <span>Notas operativas</span>
+            <input maxLength={2000} value={form.notas} onChange={(e) => setForm({ ...form, notas: e.target.value })} />
+          </label>
+          <button type="submit" disabled={ocupada === "crear" || acuerdos.length === 0}>
+            {ocupada === "crear" ? "Enviando…" : "Enviar solicitud"}
+          </button>
+          {acuerdos.length === 0 && <p className="vacio ancho">No hay acuerdos vigentes disponibles para solicitar.</p>}
+        </form>
+      )}
+
+      {error && <p className="error" role="alert">{error}</p>}
+      {aviso && <p className="aviso" role="status">{aviso}</p>}
+
+      <div className="tabla-caja">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Salida</th>
+              {puedeGestionar && <th>Cliente</th>}
+              <th>Transportista</th>
+              <th>Recorrido</th>
+              <th>Pasajeros</th>
+              <th>Estado</th>
+              {puedeGestionar && <th>Acciones</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((f) => (
+              <tr key={f.id}>
+                <td>{f.fecha_servicio}</td>
+                <td>{fechaHora(f.hora_salida)}</td>
+                {puedeGestionar && <td>{f.empresa_cliente_nombre}</td>}
+                <td>{f.empresa_transportista_nombre}</td>
+                <td>{f.origen_nombre} → {f.destino_nombre}</td>
+                <td>{f.pasajeros_cantidad}</td>
+                <td>{f.estado}{f.motivo_decision ? `: ${f.motivo_decision}` : ""}</td>
+                {puedeGestionar && (
+                  <td>
+                    <span className="acciones">
+                      {f.estado === "pendiente" && (
+                        <>
+                          <button type="button" disabled={ocupada === f.id} onClick={() => void decidir(f, "aceptada")}>Aceptar</button>
+                          <button type="button" className="cancelar" disabled={ocupada === f.id} onClick={() => void decidir(f, "rechazada")}>Rechazar</button>
+                        </>
+                      )}
+                      {f.estado === "aceptada" && (
+                        <>
+                          {!["no_planificado", "traslado_especial"].includes(f.tipo) && (
+                            <select
+                              aria-label={`Ruta para solicitud del ${f.fecha_servicio}`}
+                              value={rutasPorSolicitud[f.id] ?? ""}
+                              onChange={(e) => setRutasPorSolicitud({ ...rutasPorSolicitud, [f.id]: e.target.value })}
+                            >
+                              <option value="">Seleccione ruta…</option>
+                              {rutas.map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>)}
+                            </select>
+                          )}
+                          <button type="button" disabled={ocupada === f.id} onClick={() => void crearServicio(f)}>Crear servicio</button>
+                        </>
+                      )}
+                      {f.estado === "convertida" && f.servicio_id && <span>Servicio creado</span>}
+                    </span>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!cargando && filas.length === 0 && <p className="vacio">Aún no hay solicitudes.</p>}
+        {cargando && <p className="vacio">Cargando…</p>}
+      </div>
+    </section>
+  );
+}

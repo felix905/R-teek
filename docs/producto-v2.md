@@ -9,14 +9,14 @@ plataforma; cada transportista organiza su operación; cada cliente solicita y
 consulta únicamente sus traslados autorizados. No existe marketplace ni
 distribución central de servicios.
 
-La referencia de lo que ya está construido es el código de
-`backend/src/entidades/`, sus migraciones y las pantallas de `web/src/`. En el
-estado de esta especificación están implementadas la autenticación empresarial,
-el aislamiento RLS, los acuerdos, los clientes, empleados, conductores,
-vehículos, rutas, horarios, servicios planificados, asignaciones y la respuesta
-del conductor a una asignación. No están implementados aún el canje de
-invitaciones, las solicitudes de transporte del cliente, la ejecución, el
-abordaje QR, el GPS, los reportes ni las experiencias móviles.
+La referencia de lo que está construido es el código de `backend/src/entidades/`,
+sus migraciones y las pantallas de `web/src/`. A la fecha de esta actualización
+están implementadas la autenticación empresarial, el aislamiento RLS, los
+acuerdos, clientes, empleados, conductores, vehículos, rutas, horarios,
+servicios planificados, asignaciones, respuesta del conductor a una asignación,
+y solicitud/gestión/conversión de solicitudes de transporte. Continúan
+pendientes el canje de invitaciones, la ejecución, el abordaje QR, el GPS, los
+reportes y las experiencias móviles.
 
 ## Flujo de punta a punta
 

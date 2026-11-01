@@ -88,6 +88,7 @@ const MENSAJES: Record<string, string> = {
   rol_invalido: "El rol indicado no es válido.",
   no_puedes_modificarte: "No puedes desactivar tu propio acceso.",
   acuerdo_no_vigente: "No hay un acuerdo vigente entre la transportista y el cliente para esa fecha.",
+  solicitud_no_encontrada: "No se encontró la solicitud.",
   ruta_requerida: "Este tipo de servicio requiere una ruta.",
   origen_destino_requeridos: "Indica origen y destino cuando el servicio no usa una ruta fija.",
   horario_no_corresponde: "El horario no pertenece a la ruta seleccionada.",

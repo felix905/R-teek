@@ -4,8 +4,9 @@
 
 - **H2 — vigencia de invitaciones:** falta definir el plazo exacto de caducidad.
   La invitación será de un solo uso y tendrá expiración obligatoria; no fijar el
-  valor definitivo hasta resolverlo. H3 y otras tareas que no dependan del plazo
-  pueden continuar.
+  valor definitivo hasta resolverlo. H3 no depende de invitaciones y su
+  migración 013 usa únicamente objetos de 001–011; la migración 012 posterior
+  deberá permanecer independiente de H3.
 
 ## Pendientes de dispositivo o cuenta
 

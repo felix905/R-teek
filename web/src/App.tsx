@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, cargarSesion, guardarSesion, mensajeError, type Sesion, type VistaSesion } from "./api";
-import { Acuerdos, Asignaciones, Clientes, Conductores, Empleados, Empresas, MisServicios, Rutas, Servicios, Usuarios, Vehiculos } from "./Paginas";
+import { Acuerdos, Asignaciones, Clientes, Conductores, Empleados, Empresas, MisServicios, Rutas, Servicios, SolicitudesServicio, Usuarios, Vehiculos } from "./Paginas";
 import "./App.css";
 
 type Salud = "cargando" | "ok" | "error";
@@ -129,6 +129,9 @@ export default function App() {
   if (tiene("conductores.ver", "conductores.gestionar")) tabs.push({ id: "conductores", label: "Conductores" });
   if (tiene("rutas.ver", "rutas.gestionar")) tabs.push({ id: "rutas", label: "Rutas" });
   if (sesion.plataforma || tiene("servicios.ver", "servicios.gestionar")) tabs.push({ id: "servicios", label: "Servicios" });
+  if (tiene("solicitudes_servicio.ver", "solicitudes_servicio.crear", "solicitudes_servicio.gestionar")) {
+    tabs.push({ id: "solicitudes", label: "Solicitudes" });
+  }
   if (sesion.plataforma || tiene("asignaciones.ver", "asignaciones.gestionar")) tabs.push({ id: "asignaciones", label: "Asignaciones" });
   if (tiene("conductor.perfil_propio")) tabs.push({ id: "mis-servicios", label: "Mis servicios" });
   if (sesion.plataforma || tiene("usuarios.ver", "usuarios.gestionar")) tabs.push({ id: "usuarios", label: "Usuarios" });
@@ -178,6 +181,7 @@ export default function App() {
         {activa === "conductores" && <Conductores sesion={sesion} onExpira={salir} />}
         {activa === "rutas" && <Rutas sesion={sesion} onExpira={salir} />}
         {activa === "servicios" && <Servicios sesion={sesion} onExpira={salir} />}
+        {activa === "solicitudes" && <SolicitudesServicio sesion={sesion} onExpira={salir} />}
         {activa === "asignaciones" && <Asignaciones sesion={sesion} onExpira={salir} />}
         {activa === "mis-servicios" && <MisServicios sesion={sesion} onExpira={salir} />}
         {activa === "usuarios" && <Usuarios sesion={sesion} onExpira={salir} />}

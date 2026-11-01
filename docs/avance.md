@@ -42,3 +42,23 @@
   shared y web. La suite completa terminó con 66 pruebas aprobadas y 0 fallidas.
 - **Queda:** H2 está condicionado a resolver el plazo de invitación; H3 puede
   avanzar de forma independiente.
+
+## H3 — Solicitudes de servicio del cliente
+
+- **Hecho:** migración 013 incorpora solicitudes tenant-scoped con RLS forzada,
+  FKs compuestas, transiciones limitadas, auditoría y sin permiso `DELETE` para
+  `pb_app`. La API permite al cliente listar acuerdos disponibles y solicitar
+  un traslado; la transportista lista, acepta/rechaza (motivo obligatorio al
+  rechazar) y convierte una solicitud aceptada en un servicio una sola vez. La
+  web expone el portal de solicitudes según permisos; los clientes conservan
+  también su vista de servicios existentes.
+- **Seguridad probada:** aislamiento entre dos clientes y transportistas,
+  decisión ajena devuelve 404, el cliente no puede decidir, y `pb_app` no puede
+  borrar solicitudes.
+- **Validación final:** `pnpm migrar` terminó correctamente y confirmó aplicadas
+  las migraciones 001–011 y 013. `pnpm typecheck` terminó correctamente en
+  backend, shared y web. La suite backend completa terminó con 68 pruebas
+  aprobadas y 0 fallidas. `pnpm --filter @pb-transporte/web build` terminó
+  correctamente.
+- **Queda:** H2 sigue bloqueado por la duración de invitaciones. H4 es el
+  siguiente flujo de operación del conductor.
