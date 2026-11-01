@@ -11,3 +11,19 @@
   shared y web. La suite completa terminó con 63 pruebas aprobadas y 0 fallidas.
 - **Queda:** T1, agregar un comando de cambio de claves de desarrollo protegido
   contra ejecución en producción y bases no locales.
+
+## T1 — Clave fija para cuentas de desarrollo
+
+- **Hecho:** se agregó `backend/scripts/dev-clave.ts` y el comando
+  `pnpm --filter @pb-transporte/backend dev-clave`. Rechaza `NODE_ENV=production`,
+  hosts no locales y bases distintas de `pb_transporte_dev`; restablece la clave
+  solicitada y revoca las sesiones de las cuentas afectadas. `scripts/demo.ts`
+  usa la misma rutina y guardas para sus cuentas ficticias. La API de login no
+  cambió.
+- **Ejecución local:** el script actualizó 3 cuentas autorizadas en la base
+  local; no imprimió correos ni hashes. La prueba de guardas rechazó producción.
+- **Validación:** `pnpm migrar` terminó correctamente; `pnpm typecheck` terminó
+  correctamente en backend, shared y web. La suite completa terminó con 66
+  pruebas aprobadas y 0 fallidas.
+- **Queda:** H1, especificar el producto v2, sus tablas, endpoints, fases y
+  criterios de aceptación.

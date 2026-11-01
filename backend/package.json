@@ -6,6 +6,7 @@
   "scripts": {
     "demo": "node --env-file=.env --import tsx scripts/demo.ts",
     "crear-admin": "node --env-file=.env --import tsx scripts/crear-admin.ts",
+    "dev-clave": "node --env-file=.env --import tsx scripts/dev-clave.ts",
     "migrar": "node --env-file=.env --import tsx scripts/migrate.ts",
     "test": "node --env-file=.env --import tsx --test --test-concurrency=1 test/*.test.ts",
     "dev": "node --env-file=.env --import tsx src/server.ts",
