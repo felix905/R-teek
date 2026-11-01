@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "Transruta",
+    "slug": "transruta",
+    "scheme": "transruta",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Transruta usa la cámara para validar el QR del pasajero."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Transruta comparte la ubicación durante el servicio autorizado.",
+          "locationAlwaysAndWhenInUsePermission": "Transruta registra posiciones durante un servicio activo, incluso con la pantalla bloqueada.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      "expo-sqlite",
+      "expo-secure-store"
+    ],
+    "android": {
+      "package": "com.inversionespb.transruta",
+      "permissions": [
+        "CAMERA",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ]
+    }
+  }
+}

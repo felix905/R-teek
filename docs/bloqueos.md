@@ -10,18 +10,17 @@
 
 ## Pendientes de dispositivo o cuenta
 
-- **H5 — dispositivo Android:** el usuario debe abrir la app con Expo Go en un
-  teléfono Android y probar inicio de sesión, captura/validación QR, ubicación,
-  pérdida y recuperación de red, cola offline y sincronización. Pasos:
-  instalar Expo Go desde Google Play, iniciar el backend y la web local en una
-  red accesible desde el teléfono, iniciar Expo con `pnpm --filter
-  @pb-transporte/mobile start -- --lan`, escanear el QR de Metro, iniciar
-  sesión con una cuenta de demostración habilitada, validar un pasajero y
-  revisar que los eventos pendientes se confirmen al recuperar conectividad.
-  Los permisos Android de cámara y ubicación deben concederse durante la prueba.
-- **H5 — dispositivo Android:** para aceptar el hito móvil se requiere probar
-  inicio de sesión, cámara/escáner QR, ubicación y pérdida/recuperación de red
-  en un teléfono Android real. El desarrollo y typecheck local pueden avanzar.
+- **H5 — dispositivo Android:** para aceptar el hito móvil, instalar Expo Go
+  desde Google Play; en PowerShell, definir
+  `$env:EXPO_PUBLIC_API_URL = "http://<IP_LAN_DEL_PC>:3000"` con la IP del
+  equipo que ejecuta el backend (no `localhost` del teléfono); iniciar el
+  backend accesible desde la LAN; ejecutar
+  `pnpm --filter @pb-transporte/mobile exec expo start --lan`; escanear el QR
+  de Metro; iniciar sesión con una cuenta invitada; probar respuesta de
+  asignación, estados, QR autorizado e inválido, GPS durante el traslado, modo
+  avión y sincronización al recuperar red. Conceder permisos de cámara,
+  ubicación en primer plano y segundo plano. El entorno de desarrollo y sus
+  builds no sustituyen esa prueba real.
 - **H5 — cuenta de Expo:** no se necesita para ejecutar Expo Go localmente; sí
   será necesaria si se solicita compilar o publicar con EAS bajo una cuenta.
   Si se autoriza EAS: iniciar sesión con la cuenta propietaria mediante

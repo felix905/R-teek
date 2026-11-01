@@ -114,19 +114,36 @@
   token opaco contra el hash vigente y devuelve el resultado autoritativo.
   También faltan la experiencia móvil, reportes y sitio público.
 
-## H5 — Aplicación Expo (autorizada; implementación pendiente)
+## H5 — Aplicación móvil Expo
 
-- **Inspección:** `mobile/` solo contiene `.gitkeep`; no hay paquete móvil ni
-  dependencias Expo/React Native/Expo Router/SQLite/SecureStore en el
-  `pnpm-lock.yaml`.
-- **Autorización:** el usuario autorizó instalar Expo, Expo Router, SQLite,
-  SecureStore, cámara, ubicación y las dependencias necesarias. Aún no se ha
-  iniciado la implementación ni se han instalado paquetes.
-- **Decisión de pnpm:** se conserva `shamefully-hoist=false`; Metro no se ha
-  ejecutado con una app Expo; probar el bundler antes de cambiar el linker.
-- **Queda:** iniciar la app integrada con el conductor primero. La aceptación
-  final requiere teléfono Android para cámara, ubicación y reconexión; pasos en
-  `docs/bloqueos.md`.
+- **Conductor:** se creó la aplicación Android con autenticación y permisos
+  según roles devueltos por la API; lista y responde asignaciones, registra
+  estados de ejecución, valida QR contra el servidor, reporta incidencias y
+  comparte GPS durante un servicio activo. Las operaciones idempotentes quedan
+  en SQLite por usuario, sin tokens QR en texto claro; los tokens pendientes
+  viven en SecureStore. La sincronización distingue pendiente de confirmación
+  y requiere revisión, bloquea operaciones posteriores a un error y permite
+  eliminar una operación local solo tras confirmación explícita.
+- **Empleado y cliente:** el empleado consulta sus traslados, muestra su QR
+  desde SecureStore y puede renovarlo; el cliente solicita traslados, consulta
+  sus estados y solicita la última ubicación del servicio. El canje de
+  invitaciones para cuentas existentes se ofrece dentro de la sesión.
+- **Tecnología:** se instaló Expo Router, SQLite, SecureStore, cámara,
+  ubicación/tareas en segundo plano, renderizado QR y sus dependencias
+  compatibles con el SDK Expo del proyecto. `.npmrc` mantiene
+  `shamefully-hoist=false`; la compilación/exportación de Metro determinará si
+  hace falta cambiar el linker.
+- **Validación final:** `pnpm migrar` terminó correctamente y omitió las
+  migraciones ya aplicadas 001–011 y 013–019; `pnpm typecheck` pasó en backend,
+  mobile, shared y web; la suite backend completa terminó con 76 pruebas
+  aprobadas y 0 fallidas; el build web terminó correctamente; `expo export
+  --platform android` agrupó 1514 módulos y exportó el bundle Android de 3.5 MB
+  a `mobile/dist`.
+- **pnpm/Metro:** se conservó `shamefully-hoist=false`; el export Android pasó
+  usando el linker existente, por lo que no se cambió `.npmrc`.
+- **Bloqueo de aceptación:** no se ejecutó Expo Go en un teléfono Android real.
+  La cámara, ubicación en segundo plano y pérdida/recuperación de red deben
+  probarse allí; los pasos exactos están en `docs/bloqueos.md`.
 
 ## H6 — Reportes y sitio público
 

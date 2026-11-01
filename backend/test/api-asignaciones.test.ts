@@ -440,6 +440,28 @@ test("el conductor ejecuta el servicio, valida QR, sincroniza GPS y reporta inci
     payload: { empleado_id: empleado.id },
   });
   assert.equal(altaPasajero.statusCode, 201, altaPasajero.body);
+  const altaOtroEmpleado = await app.inject({
+    method: "POST", url: "/api/empleados", headers: h(cliente),
+    payload: { nombres: "Otra", apellidos: `H4-${sfx}`, codigo_empleado: `H4-otro-${sfx}` },
+  });
+  assert.equal(altaOtroEmpleado.statusCode, 201, altaOtroEmpleado.body);
+  const otroEmpleadoId = (altaOtroEmpleado.json() as { id: string }).id;
+  const otroPasajero = await app.inject({
+    method: "POST", url: `/api/portal/servicios/${servicioId}/pasajeros`, headers: h(cliente),
+    payload: { empleado_id: otroEmpleadoId },
+  });
+  assert.equal(otroPasajero.statusCode, 201, otroPasajero.body);
+  const serviciosEmpleado = await app.inject({
+    method: "GET",
+    url: "/api/empleado/servicios",
+    headers: h(vinculoEmpleado.token),
+  });
+  assert.equal(serviciosEmpleado.statusCode, 200, serviciosEmpleado.body);
+  assert.deepEqual(
+    (serviciosEmpleado.json() as { servicio_id: string }[]).map((x) => x.servicio_id),
+    [servicioId],
+    "el empleado solo ve su traslado autorizado, no el de otro empleado de la misma empresa",
+  );
 
   const ajeno = await app.inject({
     method: "POST", url: `/api/portal/servicios/${servicioId}/pasajeros`, headers: h(await token("supB")),

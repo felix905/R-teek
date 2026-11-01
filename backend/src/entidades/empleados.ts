@@ -20,6 +20,31 @@ export async function registrarEmpleados(herramientas: Herramientas) {
     return r.rows;
   });
 
+  app.get(
+    "/api/empleado/servicios",
+    { preHandler: requiere("empleado.servicios.ver") },
+    async (req) => {
+      const s = req.sesion!;
+      const r = await withContext(ctxDe(s), (c) =>
+        c.query(
+          `SELECT ps.servicio_id, ps.estado AS autorizacion_estado,
+                  s.codigo, s.tipo, s.fecha_servicio::text AS fecha_servicio,
+                  s.hora_salida, s.hora_llegada_estimada, s.estado,
+                  s.estado_ejecucion, s.origen_nombre, s.destino_nombre
+             FROM pasajeros_servicio ps
+             JOIN servicios s ON s.id = ps.servicio_id
+            WHERE ps.estado = 'autorizado'
+              AND s.fecha_servicio >= current_date
+              AND s.estado <> 'cancelado'
+              AND s.estado_ejecucion NOT IN ('completado', 'interrumpido')
+            ORDER BY s.fecha_servicio, s.hora_salida
+            LIMIT 100`,
+        ),
+      );
+      return r.rows;
+    },
+  );
+
   app.post(
     "/api/empleados",
     {
