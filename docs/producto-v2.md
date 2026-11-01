@@ -17,8 +17,9 @@ servicios planificados, asignaciones y respuesta del conductor, solicitudes de
 transporte, la API de ejecución, pasajeros autorizados, validación QR,
 seguimiento GPS, incidencias y notificaciones internas, reportes operativos y
 el sitio público con formulario de contacto. También están implementadas las
-invitaciones con vinculación segura de usuarios. Continúan pendientes la
-aplicación móvil y la preparación de despliegue.
+invitaciones con vinculación segura de usuarios y la aplicación móvil Expo.
+Continúan pendientes la validación en un teléfono Android real y la preparación
+de despliegue.
 
 ## Flujo de punta a punta
 
@@ -180,9 +181,9 @@ provisionales.
 Los reportes operativos aplican RLS y aceptan filtros de fecha, servicio, ruta,
 conductor, vehículo y tipo. Incluyen estado administrativo y de ejecución,
 resumen de pasajeros, incidencias y hora de última posición; exportar genera
-auditoría. Excel se entrega como SpreadsheetML compatible (`.xls`) y el PDF se
-genera en el servidor sin dependencias de terceros. La web ofrece los filtros y
-la descarga de ambos formatos.
+auditoría. Excel se entrega como un libro `.xlsx` OOXML real y el PDF se genera
+en el servidor sin dependencias de terceros. La web ofrece los filtros y la
+descarga de ambos formatos.
 
 ## Endpoints del producto
 
@@ -215,7 +216,7 @@ H5, H6 y H7 que aún no tienen su fase cerrada son contratos objetivo.
 | H4 (API) | `POST /api/conductor/incidencias`, `GET /api/incidencias` | Incidencias del conductor y consulta limitada por RLS/permisos. |
 | H4 (API) | `GET /api/servicios/:id/seguimiento` | Última ubicación y antigüedad para las partes con permiso. |
 | H4 (API) | `GET /api/notificaciones`, `PATCH /api/notificaciones/:id/leida` | Bandeja interna del usuario autenticado. |
-| H6 | `GET /api/reportes/operacion.xls`, `GET /api/reportes/operacion.pdf` | Exportación limitada por rol y tenant; auditoría de descarga. |
+| H6 | `GET /api/reportes/operacion.xlsx`, `GET /api/reportes/operacion.pdf` | Exportación limitada por rol y tenant; auditoría de descarga. |
 | H6 | `POST /api/publico/contacto` | Público, validación y límite de solicitudes; respuesta no filtra datos. |
 
 Todo endpoint sensible autentica y autoriza en backend además de RLS. El

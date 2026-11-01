@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { withContext } from "./db.js";
 import type { Herramientas } from "./entidades/compartido.js";
+import { crearXlsx } from "./xlsx.js";
 
 const columnas = [
   ["codigo", "Código"],
@@ -47,24 +48,6 @@ const esquemaFiltros = {
     tipo: { type: "string", enum: ["habitual","hora_extra","no_planificado","traslado_especial"] },
   },
 } as const;
-
-function escaparXml(value: string) {
-  return value.replace(/[<>&"']/g, (char) => ({
-    "<": "&lt;", ">": "&gt;", "&": "&amp;", "\"": "&quot;", "'": "&apos;",
-  })[char]!);
-}
-
-function excelXml(rows: FilaReporte[]) {
-  const headers = columnas.map(([, label]) => label);
-  const cells = (values: (string | number | null)[]) =>
-    `<Row>${values.map((v) =>
-      `<Cell><Data ss:Type="${typeof v === "number" ? "Number" : "String"}">${escaparXml(v === null ? "" : String(v))}</Data></Cell>`,
-    ).join("")}</Row>`;
-  const data = rows.map((row) => columnas.map(([key]) => row[key]));
-  return `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
-<Worksheet ss:Name="Operación"><Table>${cells(headers)}${data.map(cells).join("")}</Table></Worksheet></Workbook>`;
-}
 
 function normalizarPdf(value: string | number | null) {
   return String(value ?? "—")
@@ -195,16 +178,18 @@ export async function registrarReportes(herramientas: Herramientas) {
   }
 
   app.get(
-    "/api/reportes/operacion.xls",
+    "/api/reportes/operacion.xlsx",
     { preHandler: requiere("servicios.ver"), schema: esquemaQuery },
     async (req, reply) => {
       const rows = await consultar(req, reply);
       if (reply.sent) return reply;
       const filtros = req.query as FiltrosReporte;
+      const headers = columnas.map(([, label]) => label);
+      const data = (rows as FilaReporte[]).map((row) => columnas.map(([key]) => row[key]));
       return reply
-        .type("application/vnd.ms-excel; charset=utf-8")
-        .header("content-disposition", `attachment; filename="transruta-operacion-${filtros.desde}-${filtros.hasta}.xls"`)
-        .send(Buffer.from(excelXml(rows as FilaReporte[]), "utf8"));
+        .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        .header("content-disposition", `attachment; filename="transruta-operacion-${filtros.desde}-${filtros.hasta}.xlsx"`)
+        .send(crearXlsx(headers, data));
     },
   );
 

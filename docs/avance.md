@@ -156,9 +156,9 @@
   privacidad y términos.
 - **Reportes:** se añadieron filtros por fecha, servicio, ruta, conductor,
   vehículo y tipo; las consultas respetan RLS y cada exportación queda
-  auditada. Se descargan Excel compatible mediante SpreadsheetML (`.xls`) y
-  PDF generado en el servidor, sin dependencias nuevas. La pantalla web expone
-  los filtros y ambas descargas.
+  auditada. Excel se descarga como libro `.xlsx` OOXML real y PDF se genera en
+  el servidor, sin dependencias nuevas. La pantalla web expone los filtros y
+  ambas descargas.
 - **Validación final:** `pnpm migrar` terminó correctamente y confirmó
   migración 016 aplicada. `pnpm typecheck` terminó correctamente en backend,
   shared y web. La suite backend completa terminó con 72 pruebas aprobadas y
@@ -222,5 +222,20 @@
   shared y web; `pnpm --filter @pb-transporte/web build` terminó correctamente;
   `pnpm --filter @pb-transporte/backend test` terminó con 76 pruebas aprobadas
   y 0 fallidas.
-- **Queda:** H5, construir las experiencias móviles. La prueba en Android real
-  requiere el teléfono del usuario; los pasos están en `docs/bloqueos.md`.
+- **Queda:** validar la app móvil en un teléfono Android real; los pasos están
+  en `docs/bloqueos.md`.
+
+## D — Exportación Excel en formato `.xlsx`
+
+- **Hecho:** la exportación operativa ahora produce un ZIP OOXML válido con
+  libro, relaciones y hoja de cálculo; el endpoint y la descarga web usan
+  extensión y MIME `.xlsx`. Se conservan filtros, aislamiento, auditoría y PDF.
+- **Pruebas añadidas:** la prueba del endpoint abre las entradas ZIP, comprueba
+  la estructura OOXML y verifica que el filtro no exponga servicios ajenos.
+- **Validación real:** `pnpm migrar` terminó correctamente y confirmó aplicadas
+  las migraciones existentes; `pnpm typecheck` pasó en backend, mobile, shared
+  y web; `pnpm --filter @pb-transporte/backend test` terminó con 76 pruebas
+  aprobadas y 0 fallidas; `pnpm --filter @pb-transporte/web build` terminó
+  correctamente. `git diff --check` no reportó errores.
+- **Queda:** aceptar la exportación en Excel/LibreOffice y probar H5 en un
+  teléfono Android real; ver `docs/bloqueos.md`.

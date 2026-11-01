@@ -19,10 +19,10 @@ export function Reportes(p: { sesion: Sesion; onExpira: () => void }) {
   const [conductorId, setConductorId] = useState("");
   const [vehiculoId, setVehiculoId] = useState("");
   const [tipo, setTipo] = useState("");
-  const [formato, setFormato] = useState<"xls" | "pdf" | null>(null);
+  const [formato, setFormato] = useState<"xlsx" | "pdf" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function descargar(tipoArchivo: "xls" | "pdf") {
+  async function descargar(tipoArchivo: "xlsx" | "pdf") {
     if (desde > hasta) {
       setError("La fecha inicial no puede ser posterior a la fecha final.");
       return;
@@ -96,8 +96,8 @@ export function Reportes(p: { sesion: Sesion; onExpira: () => void }) {
           </select>
         </label>
         <div className="reportes-acciones">
-          <button type="button" disabled={formato !== null} onClick={() => void descargar("xls")}>
-            {formato === "xls" ? "Preparando Excel…" : "Exportar a Excel"}
+          <button type="button" disabled={formato !== null} onClick={() => void descargar("xlsx")}>
+            {formato === "xlsx" ? "Preparando Excel…" : "Exportar a Excel"}
           </button>
           <button type="button" disabled={formato !== null} onClick={() => void descargar("pdf")}>
             {formato === "pdf" ? "Preparando PDF…" : "Exportar a PDF"}

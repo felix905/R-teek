@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { after, before } from "node:test";
+import { inflateRawSync } from "node:zlib";
 import pg from "pg";
 import { buildApp } from "../src/app.js";
 import { hashPassword } from "../src/auth.js";
@@ -12,6 +13,26 @@ const CLAVE = `Clave-asig-${sfx}`;
 const mail = (n: string) => `${n}-${sfx}@test.invalid`;
 const patron = `%-${sfx}@test.invalid`;
 const doc = (n: string) => `DOC-${n}-${sfx}`;
+
+function extraerZip(buffer: Buffer) {
+  const entries = new Map<string, Buffer>();
+  let offset = 0;
+  while (buffer.readUInt32LE(offset) === 0x04034b50) {
+    const metodo = buffer.readUInt16LE(offset + 8);
+    const longitudComprimida = buffer.readUInt32LE(offset + 18);
+    const longitudNombre = buffer.readUInt16LE(offset + 26);
+    const longitudExtra = buffer.readUInt16LE(offset + 28);
+    const inicioNombre = offset + 30;
+    const nombre = buffer.toString("utf8", inicioNombre, inicioNombre + longitudNombre);
+    const inicioDatos = inicioNombre + longitudNombre + longitudExtra;
+    const comprimido = buffer.subarray(inicioDatos, inicioDatos + longitudComprimida);
+    assert.equal(metodo, 8);
+    entries.set(nombre, inflateRawSync(comprimido));
+    offset = inicioDatos + longitudComprimida;
+  }
+  assert.equal(buffer.readUInt32LE(buffer.length - 22), 0x06054b50);
+  return entries;
+}
 
 async function sql(q: string, p: unknown[] = []) {
   const c = await admin.connect();
@@ -623,12 +644,19 @@ test("los reportes filtrados exportan Excel y PDF con auditoría y aislamiento",
   const hasta = "2026-11-10";
   const filtro = `desde=${desde}&hasta=${hasta}`;
   const excel = await app.inject({
-    method: "GET", url: `/api/reportes/operacion.xls?${filtro}`, headers: h(coord),
+    method: "GET", url: `/api/reportes/operacion.xlsx?${filtro}`, headers: h(coord),
   });
   assert.equal(excel.statusCode, 200, excel.body);
-  assert.match(excel.headers["content-type"] as string, /application\/vnd\.ms-excel/);
-  assert.match(excel.body, /Workbook xmlns=/);
-  assert.match(excel.body, new RegExp(`s1-${sfx}`));
+  assert.match(excel.headers["content-type"] as string, /application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet/);
+  assert.match(excel.headers["content-disposition"] as string, /\.xlsx"/);
+  assert.equal(excel.rawPayload.readUInt32LE(0), 0x04034b50);
+  const entradas = extraerZip(excel.rawPayload);
+  assert.ok(entradas.has("[Content_Types].xml"));
+  assert.ok(entradas.has("xl/workbook.xml"));
+  const hoja = entradas.get("xl/worksheets/sheet1.xml")?.toString("utf8");
+  assert.ok(hoja?.includes("<sheetData>"));
+  assert.ok(hoja?.includes(`s1-${sfx}`));
+  assert.ok(hoja?.includes("Estado administrativo"));
 
   const pdf = await app.inject({
     method: "GET", url: `/api/reportes/operacion.pdf?${filtro}`, headers: h(coord),
@@ -640,17 +668,19 @@ test("los reportes filtrados exportan Excel y PDF con auditoría y aislamiento",
 
   const vehiculoAjeno = await app.inject({
     method: "GET",
-    url: `/api/reportes/operacion.xls?${filtro}&conductor_transportista_id=${encodeURIComponent(d3.relacion_id)}`,
+    url: `/api/reportes/operacion.xlsx?${filtro}&conductor_transportista_id=${encodeURIComponent(d3.relacion_id)}`,
     headers: h(coord),
   });
   assert.equal(vehiculoAjeno.statusCode, 200);
-  assert.ok(!vehiculoAjeno.body.includes(`s1-${sfx}`));
+  const hojaVehiculoAjeno = extraerZip(vehiculoAjeno.rawPayload).get("xl/worksheets/sheet1.xml")?.toString("utf8");
+  assert.ok(!hojaVehiculoAjeno?.includes(`s1-${sfx}`));
 
   const clienteAjeno = await app.inject({
-    method: "GET", url: `/api/reportes/operacion.xls?${filtro}`, headers: h(await token("supB")),
+    method: "GET", url: `/api/reportes/operacion.xlsx?${filtro}`, headers: h(await token("supB")),
   });
   assert.equal(clienteAjeno.statusCode, 200);
-  assert.ok(!clienteAjeno.body.includes(`s1-${sfx}`));
+  const hojaClienteAjeno = extraerZip(clienteAjeno.rawPayload).get("xl/worksheets/sheet1.xml")?.toString("utf8");
+  assert.ok(!hojaClienteAjeno?.includes(`s1-${sfx}`));
 
   const rangoInvalido = await app.inject({
     method: "GET", url: "/api/reportes/operacion.pdf?desde=2026-11-11&hasta=2026-11-10",
