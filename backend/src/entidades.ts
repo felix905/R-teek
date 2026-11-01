@@ -10,6 +10,7 @@ import { registrarServicios } from "./entidades/servicios.js";
 import { registrarAsignaciones } from "./entidades/asignaciones.js";
 import { registrarEstados } from "./entidades/estados.js";
 import { registrarSolicitudes } from "./entidades/solicitudes.js";
+import { registrarOperacionConductor } from "./entidades/operacion.js";
 import { crearHerramientas, type Autenticar, type ContextoEmpresa } from "./entidades/compartido.js";
 import type { FastifyInstance } from "fastify";
 
@@ -31,4 +32,5 @@ export async function registrarEntidades(
   await registrarAsignaciones(herramientas);
   await registrarEstados(herramientas);
   await registrarSolicitudes(herramientas);
+  await registrarOperacionConductor(herramientas);
 }

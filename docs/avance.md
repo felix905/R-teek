@@ -62,3 +62,31 @@
   correctamente.
 - **Queda:** H2 sigue bloqueado por la duración de invitaciones. H4 es el
   siguiente flujo de operación del conductor.
+
+## H4 — Operación del conductor en la API
+
+- **Hecho:** migración 014 añade roster de pasajeros por servicio, historial de
+  validaciones QR, posiciones GPS, última posición, registro idempotente de
+  sincronización y bandeja interna de notificaciones. Migración 015 protege la
+  inmutabilidad de sus datos al marcar notificaciones como leídas. RLS está
+  forzada; las relaciones entre transportista, cliente, servicio, asignación y
+  empleado usan claves compuestas; `pb_app` no tiene `DELETE`.
+- **API:** se reutilizan las respuestas de asignación existentes. El conductor
+  consulta sus servicios, avanza estados de ejecución con auditoría y marcas
+  temporales, valida abordaje/descenso con QR vigente y empleado autorizado,
+  informa GPS/incidencias y consulta seguimiento e incidencias autorizadas. La
+  clave idempotente devuelve el resultado original y rechaza payloads distintos.
+  El cliente gestiona la autorización de pasajeros; hay bandeja interna de
+  notificaciones.
+- **Seguridad probada:** conductor ajeno no accede al servicio; cliente ajeno
+  no puede autorizar pasajeros; QR inválido/revocado y secuencia inválida quedan
+  registrados; reabordaje es trazable; posición antigua no reemplaza la última;
+  operación repetida no duplica efectos; `pb_app` no puede borrar historiales.
+- **Validación final:** `pnpm migrar` terminó correctamente y omitió las
+  migraciones 001–011 y 013–015 ya aplicadas. `pnpm typecheck` terminó
+  correctamente en backend, shared y web. La suite backend completa terminó
+  con 69 pruebas aprobadas y 0 fallidas.
+- **Queda:** la cola móvil local y su estado visible `pendiente_confirmacion`
+  pertenecen a H5. El servidor no valida QR offline: al sincronizar, valida el
+  token opaco contra el hash vigente y devuelve el resultado autoritativo.
+  También faltan la experiencia móvil, reportes y sitio público.

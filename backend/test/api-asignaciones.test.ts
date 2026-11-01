@@ -125,11 +125,13 @@ before(async () => {
   await empresa("T", ["transportista"]);
   await empresa("T2", ["transportista"]);
   await empresa("A", ["cliente"]);
+  await empresa("B", ["cliente"]);
   const hash = await hashPassword(CLAVE);
   await usuario("coord", ids.T, "coordinador_transporte", hash);
   await usuario("admT", ids.T, "administrador_transportista", hash);
   await usuario("coord2", ids.T2, "coordinador_transporte", hash);
   await usuario("supA", ids.A, "supervisor_empresa_cliente", hash);
+  await usuario("supB", ids.B, "supervisor_empresa_cliente", hash);
   await usuario("cond1", ids.T, "conductor", hash);
   await usuario("cond2", ids.T, "conductor", hash);
   await usuario("cond3", ids.T2, "conductor", hash);
@@ -205,6 +207,14 @@ after(async () => {
   try {
     await limpiar("auditoria", `empresa_id IN ${emp}`, f);
     await limpiar("auditoria", `actor_usuario_id IN ${usr}`, [patron]);
+    await limpiar("notificaciones", `empresa_id IN ${emp}`, f);
+    await limpiar("eventos_sincronizacion", `empresa_transportista_id IN ${emp}`, f);
+    await limpiar("ultima_posicion", `empresa_transportista_id IN ${emp}`, f);
+    await limpiar("posiciones_gps", `empresa_transportista_id IN ${emp}`, f);
+    await limpiar("validaciones_qr", `empresa_transportista_id IN ${emp}`, f);
+    await limpiar("pasajeros_servicio", `empresa_transportista_id IN ${emp} OR empresa_cliente_id IN ${emp}`, f);
+    await limpiar("empleado_qr", `empresa_id IN ${emp}`, f);
+    await limpiar("empleados", `empresa_id IN ${emp}`, f);
     await limpiar("incidencias", `empresa_id IN ${emp}`, f);
     await limpiar("eventos_asignacion", `empresa_transportista_id IN ${emp}`, f);
     await limpiar("asignaciones", `empresa_transportista_id IN ${emp}`, f);
@@ -363,6 +373,206 @@ test("el conductor ve solo su propuesta y la acepta; el servicio pasa a asignado
   assert.ok(aud.rows.some((x) => x.accion === "aceptar_asignacion"));
 });
 
+test("el conductor ejecuta el servicio, valida QR, sincroniza GPS y reporta incidencias", async () => {
+  const coord = await token("coord");
+  const conductor = await token("cond1");
+  const cliente = await token("supA");
+  if (!asignaciones.s1) {
+    const propuesta = await asignar(coord, servicios.s1, d1.relacion_id, v1);
+    assert.equal(propuesta.statusCode, 201);
+    asignaciones.s1 = (propuesta.json() as { id: string }).id;
+    const aceptada = await app.inject({
+      method: "PATCH", url: `/api/asignaciones/${asignaciones.s1}/responder`, headers: h(conductor),
+      payload: { aceptar: true },
+    });
+    assert.equal(aceptada.statusCode, 200, aceptada.body);
+  }
+  const servicioId = servicios.s1;
+  const t0 = Date.now() - 60_000;
+  const fecha = (offset: number) => new Date(t0 + offset).toISOString();
+
+  const servicioAjeno = await app.inject({
+    method: "POST", url: "/api/conductor/servicios/00000000-0000-4000-8000-000000000001/ejecucion",
+    headers: h(conductor),
+    payload: { estado: "salida_registrada", ocurrido_en: fecha(1), idempotency_key: `exec-foreign-${sfx}` },
+  });
+  assert.equal(servicioAjeno.statusCode, 404);
+  const conductorOtraEmpresa = await app.inject({
+    method: "POST", url: `/api/conductor/servicios/${servicios.s1}/ejecucion`, headers: h(await token("cond3")),
+    payload: { estado: "salida_registrada", ocurrido_en: fecha(1), idempotency_key: `exec-other-tenant-${sfx}` },
+  });
+  assert.equal(conductorOtraEmpresa.statusCode, 404);
+
+  const misServicios = await app.inject({ method: "GET", url: "/api/conductor/servicios", headers: h(conductor) });
+  assert.equal(misServicios.statusCode, 200);
+  assert.ok((misServicios.json() as { id: string }[]).some((x) => x.id === servicioId));
+
+  const altaEmpleado = await app.inject({
+    method: "POST", url: "/api/empleados", headers: h(cliente),
+    payload: { nombres: "Pasajera", apellidos: `H4-${sfx}`, codigo_empleado: `H4-${sfx}` },
+  });
+  assert.equal(altaEmpleado.statusCode, 201);
+  const empleado = altaEmpleado.json() as { id: string; qr_token: string };
+  const altaPasajero = await app.inject({
+    method: "POST", url: `/api/portal/servicios/${servicioId}/pasajeros`, headers: h(cliente),
+    payload: { empleado_id: empleado.id },
+  });
+  assert.equal(altaPasajero.statusCode, 201, altaPasajero.body);
+
+  const ajeno = await app.inject({
+    method: "POST", url: `/api/portal/servicios/${servicioId}/pasajeros`, headers: h(await token("supB")),
+    payload: { empleado_id: empleado.id },
+  });
+  assert.equal(ajeno.statusCode, 404);
+  const seguimientoAjeno = await app.inject({
+    method: "GET", url: `/api/servicios/${servicioId}/seguimiento`, headers: h(await token("supB")),
+  });
+  assert.equal(seguimientoAjeno.statusCode, 404);
+
+  const iniciar = await app.inject({
+    method: "POST", url: `/api/conductor/servicios/${servicioId}/ejecucion`, headers: h(conductor),
+    payload: { estado: "salida_registrada", ocurrido_en: fecha(1), idempotency_key: `exec-start-${sfx}` },
+  });
+  assert.equal(iniciar.statusCode, 200, iniciar.body);
+  assert.equal((iniciar.json() as { estado_ejecucion: string }).estado_ejecucion, "salida_registrada");
+  const reintentoInicio = await app.inject({
+    method: "POST", url: `/api/conductor/servicios/${servicioId}/ejecucion`, headers: h(conductor),
+    payload: { estado: "salida_registrada", ocurrido_en: fecha(1), idempotency_key: `exec-start-${sfx}` },
+  });
+  assert.deepEqual(reintentoInicio.json(), iniciar.json());
+  const claveConflicto = await app.inject({
+    method: "POST", url: `/api/conductor/servicios/${servicioId}/ejecucion`, headers: h(conductor),
+    payload: { estado: "en_curso", ocurrido_en: fecha(1), idempotency_key: `exec-start-${sfx}` },
+  });
+  assert.equal(claveConflicto.statusCode, 409);
+
+  const transicionInvalida = await app.inject({
+    method: "POST", url: `/api/conductor/servicios/${servicioId}/ejecucion`, headers: h(conductor),
+    payload: { estado: "completado", ocurrido_en: fecha(1), idempotency_key: `exec-invalid-${sfx}` },
+  });
+  assert.equal(transicionInvalida.statusCode, 422);
+
+  const enCurso = await app.inject({
+    method: "POST", url: `/api/conductor/servicios/${servicioId}/ejecucion`, headers: h(conductor),
+    payload: { estado: "en_curso", ocurrido_en: fecha(2), idempotency_key: `exec-course-${sfx}` },
+  });
+  assert.equal(enCurso.statusCode, 200, enCurso.body);
+
+  const validar = async (tokenQr: string, tipo: "abordaje" | "descenso", key: string, offset: number) =>
+    app.inject({
+      method: "POST", url: `/api/conductor/servicios/${servicioId}/validaciones-qr`, headers: h(conductor),
+      payload: {
+        token: tokenQr, tipo, ocurrido_en: fecha(offset), idempotency_key: key,
+        dispositivo_id: `device-${sfx}`,
+      },
+    });
+  const abordaje = await validar(empleado.qr_token, "abordaje", `qr-board-${sfx}`, 3);
+  assert.equal(abordaje.statusCode, 200, abordaje.body);
+  assert.equal((abordaje.json() as { resultado: string }).resultado, "confirmada");
+  const abordajeRetry = await validar(empleado.qr_token, "abordaje", `qr-board-${sfx}`, 3);
+  assert.deepEqual(abordajeRetry.json(), abordaje.json());
+
+  const secuencia = await validar(empleado.qr_token, "abordaje", `qr-double-${sfx}`, 4);
+  assert.equal((secuencia.json() as { resultado: string }).resultado, "secuencia_invalida");
+  assert.equal((await validar(empleado.qr_token, "descenso", `qr-drop-${sfx}`, 5)).statusCode, 200);
+  assert.equal(
+    (await validar(empleado.qr_token, "abordaje", `qr-reboard-${sfx}`, 6)).json().resultado,
+    "confirmada",
+  );
+  assert.equal(
+    (await validar(`qr-no-valido-${sfx}`, "abordaje", `qr-invalid-${sfx}`, 7)).json().resultado,
+    "qr_invalido",
+  );
+
+  const posicionNueva = await app.inject({
+    method: "POST", url: "/api/conductor/posiciones", headers: h(conductor),
+    payload: {
+      servicio_id: servicioId, latitud: 10.5, longitud: -66.9,
+      ocurrido_en: fecha(9), idempotency_key: `gps-new-${sfx}`, dispositivo_id: `device-${sfx}`,
+    },
+  });
+  assert.equal(posicionNueva.statusCode, 201, posicionNueva.body);
+  const posicionNuevaResultado = posicionNueva.json();
+  const posicionAnterior = await app.inject({
+    method: "POST", url: "/api/conductor/posiciones", headers: h(conductor),
+    payload: {
+      servicio_id: servicioId, latitud: 10.4, longitud: -66.8,
+      ocurrido_en: fecha(8), idempotency_key: `gps-old-${sfx}`,
+    },
+  });
+  assert.equal(posicionAnterior.statusCode, 201, posicionAnterior.body);
+  assert.equal((posicionAnterior.json() as { actualizada_ultima_posicion: boolean }).actualizada_ultima_posicion, false);
+
+  const seguimiento = await app.inject({
+    method: "GET", url: `/api/servicios/${servicioId}/seguimiento`, headers: h(cliente),
+  });
+  assert.equal(seguimiento.statusCode, 200, seguimiento.body);
+  assert.equal(Number((seguimiento.json() as { ultima_posicion: { latitud: string } }).ultima_posicion.latitud), 10.5);
+
+  const incidencia = await app.inject({
+    method: "POST", url: "/api/conductor/incidencias", headers: h(conductor),
+    payload: {
+      servicio_id: servicioId, tipo: "retraso", severidad: "baja",
+      descripcion: "Retraso por trafico", ocurrido_en: fecha(10),
+      idempotency_key: `incident-${sfx}`,
+    },
+  });
+  assert.equal(incidencia.statusCode, 201, incidencia.body);
+  const consultaIncidencias = await app.inject({
+    method: "GET", url: "/api/incidencias", headers: h(coord),
+  });
+  assert.equal(consultaIncidencias.statusCode, 200);
+  assert.ok((consultaIncidencias.json() as { id: string }[]).some(
+    (x) => x.id === (incidencia.json() as { id: string }).id,
+  ));
+  const coordinadorInbox = await app.inject({ method: "GET", url: "/api/notificaciones", headers: h(coord) });
+  assert.equal(coordinadorInbox.statusCode, 200, coordinadorInbox.body);
+  assert.ok((coordinadorInbox.json() as { tipo: string }[]).some((x) => x.tipo === "incidencia_reportada"));
+
+  const revoke = await app.inject({
+    method: "POST", url: `/api/empleados/${empleado.id}/qr/revocar`, headers: h(cliente),
+    payload: { motivo: "prueba H4" },
+  });
+  assert.equal(revoke.statusCode, 200);
+  const revokedValidation = await validar(empleado.qr_token, "descenso", `qr-revoked-${sfx}`, 11);
+  assert.equal(revokedValidation.statusCode, 200, revokedValidation.body);
+  assert.equal((revokedValidation.json() as { resultado: string }).resultado, "qr_revocado");
+
+  for (const [estado, offset] of [["llegada_registrada", 12], ["completado", 13]] as const) {
+    const r = await app.inject({
+      method: "POST", url: `/api/conductor/servicios/${servicioId}/ejecucion`, headers: h(conductor),
+      payload: { estado, ocurrido_en: fecha(offset), idempotency_key: `exec-${estado}-${sfx}` },
+    });
+    assert.equal(r.statusCode, 200, r.body);
+  }
+  const serviceState = (await app.inject({
+    method: "GET", url: `/api/servicios/${servicioId}`, headers: h(coord),
+  })).json() as { estado: string; estado_ejecucion: string; llegada_real_en: string };
+  assert.equal(serviceState.estado, "asignado");
+  assert.equal(serviceState.estado_ejecucion, "completado");
+  assert.equal(new Date(serviceState.llegada_real_en).toISOString(), fecha(12));
+
+  const inicioReplay = await app.inject({
+    method: "POST", url: `/api/conductor/servicios/${servicioId}/ejecucion`, headers: h(conductor),
+    payload: { estado: "salida_registrada", ocurrido_en: fecha(1), idempotency_key: `exec-start-${sfx}` },
+  });
+  assert.deepEqual(inicioReplay.json(), iniciar.json());
+  const posicionReplay = await app.inject({
+    method: "POST", url: "/api/conductor/posiciones", headers: h(conductor),
+    payload: {
+      servicio_id: servicioId, latitud: 10.5, longitud: -66.9,
+      ocurrido_en: fecha(9), idempotency_key: `gps-new-${sfx}`, dispositivo_id: `device-${sfx}`,
+    },
+  });
+  assert.deepEqual(posicionReplay.json(), posicionNuevaResultado);
+
+  const events = await sql(
+    "SELECT entidad FROM eventos_sincronizacion WHERE idempotency_key LIKE $1",
+    [`%-${sfx}`],
+  );
+  assert.ok(events.rowCount >= 10);
+});
+
 test("rechazo con motivo crea incidencia y exige motivo", async () => {
   const coord = await token("coord");
   const r = await asignar(coord, servicios.s4, d2.relacion_id, v2);
@@ -487,12 +697,15 @@ test("vinculo conductor-usuario valida membresia y rol", async () => {
   );
 });
 
-test("pb_app no puede borrar asignaciones, eventos ni incidencias", async () => {
+test("pb_app no puede borrar datos operativos ni historiales", async () => {
   const c = await pool.connect();
   try {
     await c.query("BEGIN");
     await c.query("SELECT set_config('app.plataforma','on',true)");
-    for (const t of ["incidencias", "eventos_asignacion", "asignaciones"]) {
+    for (const t of [
+      "incidencias", "eventos_asignacion", "asignaciones", "pasajeros_servicio",
+      "validaciones_qr", "posiciones_gps", "ultima_posicion", "eventos_sincronizacion", "notificaciones",
+    ]) {
       await c.query("SAVEPOINT s");
       try {
         await assert.rejects(

@@ -13,10 +13,10 @@ La referencia de lo que está construido es el código de `backend/src/entidades
 sus migraciones y las pantallas de `web/src/`. A la fecha de esta actualización
 están implementadas la autenticación empresarial, el aislamiento RLS, los
 acuerdos, clientes, empleados, conductores, vehículos, rutas, horarios,
-servicios planificados, asignaciones, respuesta del conductor a una asignación,
-y solicitud/gestión/conversión de solicitudes de transporte. Continúan
-pendientes el canje de invitaciones, la ejecución, el abordaje QR, el GPS, los
-reportes y las experiencias móviles.
+servicios planificados, asignaciones y respuesta del conductor, solicitudes de
+transporte, y la API de ejecución, pasajeros autorizados, validación QR,
+seguimiento GPS, incidencias y notificaciones internas. Continúan pendientes
+el canje de invitaciones, la aplicación móvil, los reportes y el sitio público.
 
 ## Flujo de punta a punta
 
@@ -34,14 +34,20 @@ reportes y las experiencias móviles.
 6. El coordinador asigna conductor y vehículo. La API valida pertenencia,
    disponibilidad, licencia, conflictos de horario y duplicados. El conductor
    ve solo sus asignaciones y acepta o rechaza cada propuesta.
-7. El conductor inicia el viaje, registra abordajes y descensos con QR, reporta
-   incidencias y envía ubicaciones. Una operación móvil pendiente de red se
-   sincroniza con una clave idempotente y queda pendiente de confirmación del
-   servidor hasta su validación.
+7. El supervisor del cliente autoriza empleados concretos en el servicio. El
+   conductor inicia el viaje, registra abordajes y descensos con QR, reporta
+   incidencias y envía ubicaciones. La API valida cada operación y acepta
+   `idempotency_key` para evitar duplicados.
 8. El conductor completa o interrumpe la ejecución. El cliente y la
    transportista consultan el estado autorizado, la última ubicación con su
    antigüedad, incidencias y reportes. La auditoría conserva los actores y
    operaciones relevantes.
+
+La API solo confirma abordajes cuando valida el QR contra el hash vigente del
+servidor y la autorización del pasajero para ese servicio. Si no hay red, la
+futura app conserva el evento en su cola local como `pendiente_confirmacion`;
+al sincronizar, el servidor valida y devuelve el resultado definitivo. No se
+afirma validación QR offline: requeriría un mecanismo firmado diseñado para ello.
 
 El estado administrativo (solicitud, planificación, asignación y cancelación)
 es independiente del estado de ejecución (salida, viaje y cierre). Una
@@ -125,11 +131,13 @@ se crean con `empresa_id` y membresía; los roles globales no se amplían.
 - Índices por transportista/estado/fecha y cliente/fecha. `pb_app` no recibe
   `DELETE`; todas las transiciones se auditan.
 
-### H4 — Ejecución, abordaje, ubicación y comunicación
+### H4 — Ejecución, abordaje, ubicación y comunicación (API implementada)
 
-Reutilizar `servicios.estado_ejecucion` e `incidencias` existentes cuando sus
-restricciones lo permitan; no duplicar el estado administrativo ni el catálogo
-de incidencias. Añadir, con RLS forzada y FKs compuestas:
+La migración 014 añade los datos operativos; la 015 restringe la modificación de
+notificaciones a su lectura. La API reutiliza `servicios.estado_ejecucion` e
+`incidencias`, sin duplicar el estado administrativo ni el catálogo de
+incidencias. Las tablas tenant-scoped usan RLS forzada, FKs compuestas y no
+conceden `DELETE` a `pb_app`:
 
 - `pasajeros_servicio`: empleados autorizados en un servicio, únicos por
   empresa cliente/servicio/empleado, ligados al acuerdo de esas dos empresas.
@@ -148,8 +156,9 @@ de incidencias. Añadir, con RLS forzada y FKs compuestas:
   entrega/lectura; primero como bandeja interna consultable, sin depender de un
   proveedor externo.
 - `eventos_sincronizacion`: idempotencia del dispositivo, hora local/recepción,
-  entidad, resultado de validación y error. Se evita volver a ejecutar una
-  operación aceptada.
+  entidad, hash del payload y respuesta final. Las operaciones aceptadas no se
+  vuelven a ejecutar al repetir su clave; reutilizar la clave con otro payload
+  devuelve conflicto.
 
 Las tablas nuevas llevan `empresa_transportista_id`; cuando aplique, también
 `empresa_cliente_id`. RLS se fuerza en cada tabla, las FKs compuestas impiden
@@ -168,9 +177,8 @@ internos.
 
 ## Endpoints del producto
 
-Los endpoints existentes son el estado de partida. Los endpoints nuevos de H2+
-son contratos objetivo, no funcionalidades disponibles hasta que su fase,
-migración y pruebas estén cerradas.
+Los endpoints existentes y los de H3 están implementados. Los endpoints de H2,
+H5, H6 y H7 que aún no tienen su fase cerrada son contratos objetivo.
 
 | Fase | Endpoint objetivo | Permiso y resultado |
 |---|---|---|
@@ -189,13 +197,14 @@ migración y pruebas estén cerradas.
 | H3 | `PATCH /api/solicitudes-servicio/:id/decision` | Transportista acepta/rechaza con motivo requerido en rechazo. |
 | H3 | `POST /api/solicitudes-servicio/:id/crear-servicio` | Transportista convierte una aceptada en servicio una sola vez. |
 | H3 | `GET /api/portal/servicios` | Cliente consulta sus servicios y seguimiento autorizado, sin funciones de coordinación. |
-| H4 | `GET /api/conductor/servicios` | Asignaciones del conductor autenticado, no de toda su empresa. |
-| H4 | `POST /api/conductor/servicios/:id/ejecucion` | Transiciones válidas de ejecución y marcas temporales, auditadas. |
-| H4 | `POST /api/conductor/servicios/:id/validaciones-qr` | Abordaje/descenso idempotente; respuesta distingue confirmado de pendiente de confirmación. |
-| H4 | `POST /api/conductor/posiciones` | GPS ligado a asignación; registra `ocurrido_en` y `recibido_en`. |
-| H4 | `POST /api/conductor/incidencias` | Incidencia ligada al servicio/asignación del conductor. |
-| H4 | `GET /api/servicios/:id/seguimiento` | Última ubicación y antigüedad para las partes con permiso. |
-| H4 | `GET /api/notificaciones` | Bandeja del usuario autenticado. |
+| H4 (API) | `GET /api/conductor/servicios` | Propuestas y servicios del conductor autenticado, no de toda su empresa. |
+| H4 (API) | `POST /api/conductor/servicios/:id/ejecucion` | Transiciones válidas de ejecución y marcas temporales, auditadas e idempotentes. |
+| H4 (API) | `GET/POST /api/portal/servicios/:id/pasajeros` | El cliente autoriza empleados concretos; puede revocar su autorización. |
+| H4 (API) | `POST /api/conductor/servicios/:id/validaciones-qr` | Abordaje/descenso idempotente; QR vigente y empleado autorizado; reabordaje trazable. |
+| H4 (API) | `POST /api/conductor/posiciones` | GPS ligado a asignación; registra `ocurrido_en`/`recibido_en` y conserva la última posición más reciente. |
+| H4 (API) | `POST /api/conductor/incidencias`, `GET /api/incidencias` | Incidencias del conductor y consulta limitada por RLS/permisos. |
+| H4 (API) | `GET /api/servicios/:id/seguimiento` | Última ubicación y antigüedad para las partes con permiso. |
+| H4 (API) | `GET /api/notificaciones`, `PATCH /api/notificaciones/:id/leida` | Bandeja interna del usuario autenticado. |
 | H6 | `GET /api/reportes/operacion.xlsx`, `GET /api/reportes/operacion.pdf` | Exportación limitada por rol y tenant; auditoría de descarga. |
 | H6 | `POST /api/publico/contacto` | Público, validación y límite de solicitudes; respuesta no filtra datos. |
 
