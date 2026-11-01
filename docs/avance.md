@@ -27,3 +27,18 @@
   pruebas aprobadas y 0 fallidas.
 - **Queda:** H1, especificar el producto v2, sus tablas, endpoints, fases y
   criterios de aceptación.
+
+## H1 — Especificación del producto v2
+
+- **Hecho:** se documentó el flujo de punta a punta, separando las capacidades
+  actuales de las pendientes; se detallaron el modelo aditivo de invitaciones y
+  solicitudes, la operación de viaje, los endpoints objetivo, QR y criterios
+  de aceptación por fase en `docs/producto-v2.md`.
+- **Bloqueos registrados:** falta fijar la vigencia exacta de invitaciones;
+  la validación final de H5 requiere teléfono Android y algunas operaciones
+  EAS requieren cuenta del propietario. Ver `docs/bloqueos.md`.
+- **Validación:** `pnpm migrar` terminó correctamente y confirmó aplicadas las
+  migraciones 001–011. `pnpm typecheck` terminó correctamente en backend,
+  shared y web. La suite completa terminó con 66 pruebas aprobadas y 0 fallidas.
+- **Queda:** H2 está condicionado a resolver el plazo de invitación; H3 puede
+  avanzar de forma independiente.
