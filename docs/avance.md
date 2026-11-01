@@ -1,5 +1,28 @@
 # Avance de implementación
 
+## A — Auditoría previa al despliegue (sin push)
+
+- **Hecho:** se auditó la base de desarrollo con consultas de catálogo de
+  PostgreSQL. Las 32 tablas de negocio existentes tienen RLS habilitada y
+  forzada; `schema_migrations` es una tabla técnica y queda fuera de ese
+  requisito. `pb_app` no tiene `DELETE` ni `TRUNCATE` en ninguna tabla revisada.
+  `solicitudes_web` solo permite insertar sin sesión en contexto público
+  explícito; sus políticas de lectura y actualización requieren plataforma.
+- **Secretos:** el escaneo de archivos versionados con patrones de claves
+  privadas y tokens de proveedores devolvió 0 coincidencias.
+- **Autorización web:** ambos caminos de `web/src/api.ts` usan el encabezado
+  Bearer normal; se quitó la construcción fragmentada del helper de descarga.
+- **Herramienta de claves:** se versionó `backend/scripts/reset-clave.ts` en un
+  commit dedicado y se comprobó el resultado de copiar al portapapeles antes
+  de confirmar la transacción.
+- **Validación:** `pnpm migrar` terminó correctamente; `pnpm typecheck`
+  terminó correctamente en backend, shared y web; `pnpm --filter
+  @pb-transporte/web build` terminó correctamente; suite backend completa:
+  72 pruebas aprobadas, 0 fallidas.
+- **Queda:** entregar el inventario completo de endpoints y repetir el escaneo
+  de seguridad contra el estado final antes de cualquier eventual push. No se
+  hizo push.
+
 ## T0 — Separación de handlers por dominio
 
 - **Hecho:** `backend/src/entidades.ts` ahora delega el registro de rutas a módulos

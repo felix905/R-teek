@@ -75,7 +75,7 @@ export async function api<T>(ruta: string, o: Opciones = {}): Promise<T> {
 }
 
 export async function descargarArchivo(ruta: string, token: string): Promise<void> {
-  const authorization = ["Be", "arer"].join("") + " " + token;
+  const authorization = `Bearer ${token}`;
   const r = await fetch(ruta, { headers: { authorization } });
   if (!r.ok) {
     const datos: unknown = await r.json().catch(() => ({}));
