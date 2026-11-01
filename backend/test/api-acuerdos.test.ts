@@ -100,9 +100,15 @@ before(async () => {
   await usuario("supA", ids.A, "supervisor_empresa_cliente", hash);
   await usuario("supB", ids.B, "supervisor_empresa_cliente", hash);
   await usuario("coord", ids.T, "coordinador_transporte", hash);
+  await usuario("admT", ids.T, "administrador_transportista", hash);
   await usuario("coord2", ids.T2, "coordinador_transporte", hash);
   await usuario("chofer", ids.T, "conductor", hash);
   await usuarioPlataforma("plat", hash);
+  ids.cliT = (await sql(
+    "INSERT INTO empresas (razon_social, identificador_fiscal, pais, es_demo, creado_por_empresa_id) VALUES ('Cliente de T',$1,'VE',true,$2) RETURNING id",
+    [`TEST-CLI-T-${sfx}`, ids.T],
+  )).rows[0].id as string;
+  await sql("INSERT INTO empresa_capacidades (empresa_id, capacidad) VALUES ($1,'cliente')", [ids.cliT]);
 });
 
 after(async () => {
@@ -244,7 +250,37 @@ test("plataforma cambia estado y luego puede crear otro vigente", async () => {
   });
   assert.equal(tercero.statusCode, 201);
 
-  const lista = (await app.inject({ method: "GET", url: "/api/acuerdos", headers: h(plat) })).json() as Acuerdo[];
+  const lista = ((await app.inject({ method: "GET", url: "/api/acuerdos", headers: h(plat) })).json() as Acuerdo[])
+    .filter((a) => a.referencia?.endsWith(`-${sfx}`));
   assert.equal(lista.length, 3);
   assert.equal(lista.filter((a) => a.estado === "vigente").length, 1);
+});
+
+test("la transportista administra acuerdos solo de sus propios clientes", async () => {
+  const admT = await token("admT");
+
+  const crear = await app.inject({
+    method: "POST", url: "/api/acuerdos", headers: h(admT),
+    payload: { empresa_cliente_id: ids.cliT, empresa_transportista_id: ids.T, referencia: `PROPIO-${sfx}` },
+  });
+  assert.equal(crear.statusCode, 201);
+  const propioId = (crear.json() as { id: string }).id;
+
+  const ajeno = await app.inject({
+    method: "POST", url: "/api/acuerdos", headers: h(admT),
+    payload: { empresa_cliente_id: ids.A, empresa_transportista_id: ids.T },
+  });
+  assert.equal(ajeno.statusCode, 403);
+
+  const estado = await app.inject({
+    method: "PATCH", url: `/api/acuerdos/${propioId}/estado`, headers: h(admT), payload: { estado: "suspendido" },
+  });
+  assert.equal(estado.statusCode, 200);
+
+  const aud = await sql("SELECT 1 FROM auditoria WHERE entidad = 'acuerdo' AND entidad_id = $1 AND accion = 'crear'", [propioId]);
+  assert.equal(aud.rowCount, 1);
+
+  const lista = (await app.inject({ method: "GET", url: "/api/acuerdos", headers: h(admT) })).json() as Acuerdo[];
+  assert.ok(lista.every((a) => a.empresa_transportista_id === ids.T));
+  assert.ok(lista.some((a) => a.id === propioId && a.estado === "suspendido"));
 });

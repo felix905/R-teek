@@ -1,5 +1,6 @@
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } from "fastify";
+import type pg from "pg";
 import { hashPassword, hashToken, nuevoToken, verifyPassword } from "./auth.js";
 import { pool, withContext, type Ctx } from "./db.js";
 import { registrarEntidades } from "./entidades.js";
@@ -10,6 +11,16 @@ interface RolSesion {
   empresa_id: string | null;
 }
 
+interface EmpresaSesion {
+  id: string;
+  razon_social: string;
+  capacidades: string[];
+}
+
+interface EmpresaFila extends EmpresaSesion {
+  estado: string;
+}
+
 export interface Sesion {
   sesionId: string;
   usuarioId: string;
@@ -18,6 +29,9 @@ export interface Sesion {
   empresaId: string | null;
   plataforma: boolean;
   roles: RolSesion[];
+  empresa: EmpresaSesion | null;
+  empresas: EmpresaSesion[];
+  permisos: string[];
 }
 
 declare module "fastify" {
@@ -35,7 +49,102 @@ const CTX_AUTH: Ctx = { usuarioId: null, empresaId: null, plataforma: false, mod
 // Hash ficticio para igualar tiempos cuando el usuario no existe.
 const HASH_FICTICIO = await hashPassword("ficticio-no-usar");
 
-const ctxDe = (s: Sesion): Ctx => ({ usuarioId: s.usuarioId, empresaId: s.empresaId, plataforma: s.plataforma });
+const ctxDe = (s: Sesion): Ctx => ({
+  usuarioId: s.usuarioId,
+  empresaId: s.empresaId,
+  plataforma: s.plataforma,
+  permisos: s.permisos,
+});
+
+const soloEmpresa = (e: EmpresaFila): EmpresaSesion => ({
+  id: e.id,
+  razon_social: e.razon_social,
+  capacidades: e.capacidades,
+});
+
+async function cargarRoles(c: pg.PoolClient, usuarioId: string): Promise<RolSesion[]> {
+  const r = await c.query(
+    `SELECT r.nombre, r.ambito, ur.empresa_id
+       FROM usuario_roles ur JOIN roles r ON r.id = ur.rol_id
+      WHERE ur.usuario_id = $1
+      ORDER BY r.ambito, r.nombre`,
+    [usuarioId],
+  );
+  return r.rows as RolSesion[];
+}
+
+async function cargarEmpresas(c: pg.PoolClient, usuarioId: string): Promise<EmpresaFila[]> {
+  const r = await c.query(
+    `SELECT e.id, e.razon_social, e.estado,
+            COALESCE(array_agg(ec.capacidad) FILTER (WHERE ec.capacidad IS NOT NULL), '{}') AS capacidades
+       FROM membresias m
+       JOIN empresas e ON e.id = m.empresa_id
+       LEFT JOIN empresa_capacidades ec ON ec.empresa_id = e.id
+      WHERE m.usuario_id = $1 AND m.estado = 'activa' AND e.estado = 'activa'
+      GROUP BY e.id, e.razon_social, e.estado
+      ORDER BY e.razon_social`,
+    [usuarioId],
+  );
+  return r.rows as EmpresaFila[];
+}
+
+async function cargarPermisos(c: pg.PoolClient, usuarioId: string, empresaId: string | null): Promise<string[]> {
+  const r = await c.query(
+    `SELECT DISTINCT p.codigo
+       FROM usuario_roles ur
+       JOIN rol_permisos rp ON rp.rol_id = ur.rol_id
+       JOIN permisos p ON p.id = rp.permiso_id
+      WHERE ur.usuario_id = $1
+        AND (
+          ur.empresa_id IS NULL
+          OR (
+            ur.empresa_id = $2
+            AND EXISTS (
+              SELECT 1 FROM membresias m
+               WHERE m.usuario_id = $1 AND m.empresa_id = $2 AND m.estado = 'activa'
+            )
+          )
+        )
+      ORDER BY p.codigo`,
+    [usuarioId, empresaId],
+  );
+  return r.rows.map((x) => x.codigo as string);
+}
+
+interface ContextoUsuario {
+  roles: RolSesion[];
+  empresas: EmpresaFila[];
+  plataforma: boolean;
+  permisos: string[];
+  empresa: EmpresaFila | null;
+}
+
+async function contextoDeUsuario(
+  c: pg.PoolClient,
+  usuarioId: string,
+  empresaId: string | null,
+): Promise<ContextoUsuario | null> {
+  const roles = await cargarRoles(c, usuarioId);
+  const empresas = await cargarEmpresas(c, usuarioId);
+  const plataforma = roles.some((r) => r.ambito === "plataforma");
+  const empresa = empresaId ? empresas.find((e) => e.id === empresaId) ?? null : null;
+  if (empresaId && !empresa) return null;
+  if (!empresaId && !plataforma) return null;
+  const permisos = await cargarPermisos(c, usuarioId, empresaId);
+  return { roles, empresas, plataforma, permisos, empresa };
+}
+
+function vistaSesion(s: Sesion) {
+  return {
+    usuario: { id: s.usuarioId, nombre: s.nombre, email: s.email },
+    empresa_id: s.empresaId,
+    empresa: s.empresa,
+    empresas: s.empresas,
+    plataforma: s.plataforma,
+    roles: s.roles.map((r) => r.nombre),
+    permisos: s.permisos,
+  };
+}
 
 export async function buildApp(opts: AppOpts = {}) {
   const app = Fastify({
@@ -81,12 +190,13 @@ export async function buildApp(opts: AppOpts = {}) {
       );
       const row = r.rows[0];
       if (!row) return null;
-      const roles = await c.query(
-        `SELECT r.nombre, r.ambito, ur.empresa_id
-           FROM usuario_roles ur JOIN roles r ON r.id = ur.rol_id WHERE ur.usuario_id = $1`,
-        [row.usuario_id],
-      );
-      return { row, roles: roles.rows as RolSesion[] };
+      const ctx = await contextoDeUsuario(c, row.usuario_id as string, row.empresa_id as string | null);
+      if (!ctx) {
+        // La membresia o la empresa dejaron de ser validas: la sesion no debe sobrevivir.
+        await c.query("UPDATE sesiones SET revocada_en = now() WHERE id = $1", [row.id]);
+        return null;
+      }
+      return { row, ...ctx };
     });
     if (!s) return reply.code(401).send({ error: "no_autenticado" });
     const empresaId = s.row.empresa_id as string | null;
@@ -96,8 +206,11 @@ export async function buildApp(opts: AppOpts = {}) {
       nombre: s.row.nombre,
       email: s.row.email,
       empresaId,
-      plataforma: s.roles.some((r) => r.ambito === "plataforma"),
+      plataforma: s.plataforma,
       roles: s.roles.filter((r) => r.empresa_id === null || r.empresa_id === empresaId),
+      empresa: s.empresa ? soloEmpresa(s.empresa) : null,
+      empresas: s.empresas.map(soloEmpresa),
+      permisos: s.permisos,
     };
   }
 
@@ -151,24 +264,16 @@ export async function buildApp(opts: AppOpts = {}) {
         }
         await c.query("UPDATE credenciales SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE usuario_id = $1", [u.id]);
 
-        const roles = (
-          await c.query(
-            `SELECT r.nombre, r.ambito, ur.empresa_id
-               FROM usuario_roles ur JOIN roles r ON r.id = ur.rol_id WHERE ur.usuario_id = $1`,
-            [u.id],
-          )
-        ).rows as RolSesion[];
-        const membresias = (
-          await c.query(
-            "SELECT empresa_id FROM membresias WHERE usuario_id = $1 AND estado = 'activa' ORDER BY created_at",
-            [u.id],
-          )
-        ).rows.map((m) => m.empresa_id as string);
-
+        const roles = await cargarRoles(c, u.id as string);
+        const empresas = await cargarEmpresas(c, u.id as string);
         const plataforma = roles.some((r) => r.ambito === "plataforma");
-        const emp = empresaId ?? membresias[0] ?? null;
-        if (empresaId && !membresias.includes(empresaId)) return null;
+
+        if (empresaId && !empresas.some((e) => e.id === empresaId)) return null;
+        const emp = empresaId ?? empresas[0]?.id ?? null;
         if (!emp && !plataforma) return null;
+
+        const empresa = emp ? empresas.find((e) => e.id === emp) ?? null : null;
+        const permisos = await cargarPermisos(c, u.id as string, emp);
 
         const token = nuevoToken();
         const ses = (
@@ -183,8 +288,11 @@ export async function buildApp(opts: AppOpts = {}) {
           expira_en: ses.expira_en as string,
           usuario: { id: u.id as string, nombre: u.nombre as string, email: u.email as string },
           empresa_id: emp,
+          empresa: empresa ? soloEmpresa(empresa) : null,
+          empresas: empresas.map(soloEmpresa),
           plataforma,
           roles: roles.filter((r) => r.empresa_id === null || r.empresa_id === emp).map((r) => r.nombre),
+          permisos,
         };
       });
       if (!res) return reply.code(401).send({ error: "credenciales_invalidas" });
@@ -200,23 +308,52 @@ export async function buildApp(opts: AppOpts = {}) {
     return reply.code(204).send();
   });
 
-  app.get("/api/me", { preHandler: autenticar }, async (req) => {
-    const s = req.sesion!;
-    return {
-      usuario: { id: s.usuarioId, nombre: s.nombre, email: s.email },
-      empresa_id: s.empresaId,
-      plataforma: s.plataforma,
-      roles: s.roles.map((r) => r.nombre),
-    };
-  });
+  app.get("/api/me", { preHandler: autenticar }, async (req) => vistaSesion(req.sesion!));
+
+  app.post(
+    "/api/auth/cambiar-empresa",
+    {
+      preHandler: autenticar,
+      schema: {
+        body: {
+          type: "object",
+          required: ["empresaId"],
+          additionalProperties: false,
+          properties: {
+            empresaId: { anyOf: [{ type: "string", format: "uuid" }, { type: "null" }] },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const s = req.sesion!;
+      const { empresaId } = req.body as { empresaId: string | null };
+      if (empresaId === null) {
+        if (!s.plataforma) return reply.code(403).send({ error: "sin_permiso" });
+      } else if (!s.empresas.some((e) => e.id === empresaId)) {
+        return reply.code(403).send({ error: "empresa_no_disponible" });
+      }
+      await withContext(ctxDe(s), (c) =>
+        c.query("UPDATE sesiones SET empresa_id = $1 WHERE id = $2", [empresaId, s.sesionId]),
+      );
+      await autenticar(req, reply);
+      if (reply.sent) return reply;
+      return vistaSesion(req.sesion!);
+    },
+  );
 
   // ---------- Empresas (primer recurso bajo RLS) ----------
   app.get("/api/empresas", { preHandler: autenticar }, async (req) => {
     const s = req.sesion!;
     const r = await withContext(ctxDe(s), (c) =>
       c.query(
-        `SELECT id, razon_social, nombre_comercial, pais, zona_horaria, es_demo, estado
-           FROM empresas ORDER BY razon_social`,
+        `SELECT e.id, e.razon_social, e.nombre_comercial, e.identificador_fiscal, e.pais,
+                e.zona_horaria, e.es_demo, e.estado, e.creado_por_empresa_id,
+                COALESCE(array_agg(ec.capacidad) FILTER (WHERE ec.capacidad IS NOT NULL), '{}') AS capacidades
+           FROM empresas e
+           LEFT JOIN empresa_capacidades ec ON ec.empresa_id = e.id
+          GROUP BY e.id
+          ORDER BY e.razon_social`,
       ),
     );
     return r.rows;
@@ -266,7 +403,7 @@ export async function buildApp(opts: AppOpts = {}) {
         const id = await withContext(ctxDe(s), async (c) => {
           const e = await c.query(
             `INSERT INTO empresas (razon_social, nombre_comercial, identificador_fiscal, pais, zona_horaria, es_demo)
-             VALUES ($1, $2, $3, upper($4), COALESCE($5, 'America/Caracas'), COALESCE($6, false)) RETURNING id`,
+             VALUES ($1, $2, upper($3), upper($4), COALESCE($5, 'America/Caracas'), COALESCE($6, false)) RETURNING id`,
             [b.razon_social, b.nombre_comercial ?? null, b.identificador_fiscal, b.pais, b.zona_horaria ?? null, b.es_demo ?? null],
           );
           for (const cap of b.capacidades) {

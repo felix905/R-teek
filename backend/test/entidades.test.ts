@@ -17,9 +17,25 @@ interface Mundo {
 type Ctx = { usuario?: string; empresa?: string; plataforma?: boolean };
 
 async function ctx(c: pg.PoolClient, x: Ctx) {
+  // La prueba fija el contexto como lo haria el backend; los permisos efectivos se
+  // calculan antes de apagar el modo plataforma para poder leer las tablas de identidad.
+  await c.query("SELECT set_config('app.plataforma','on',true)");
+  const permisos = x.usuario
+    ? (
+        await c.query(
+          `SELECT COALESCE(string_agg(DISTINCT p.codigo, ','), '') AS codigos
+             FROM usuario_roles ur
+             JOIN rol_permisos rp ON rp.rol_id = ur.rol_id
+             JOIN permisos p ON p.id = rp.permiso_id
+            WHERE ur.usuario_id = $1
+              AND (ur.empresa_id IS NULL OR ur.empresa_id = $2)`,
+          [x.usuario, x.empresa ?? null],
+        )
+      ).rows[0].codigos as string
+    : "";
   await c.query(
-    "SELECT set_config('app.usuario_id',$1,true), set_config('app.empresa_id',$2,true), set_config('app.plataforma',$3,true)",
-    [x.usuario ?? "", x.empresa ?? "", x.plataforma ? "on" : "off"],
+    "SELECT set_config('app.usuario_id',$1,true), set_config('app.empresa_id',$2,true), set_config('app.plataforma',$3,true), set_config('app.permisos',$4,true)",
+    [x.usuario ?? "", x.empresa ?? "", x.plataforma ? "on" : "off", permisos],
   );
 }
 
@@ -212,7 +228,7 @@ test("plataforma enlaza usuario a conductor y se replica en sus relaciones", asy
   });
 });
 
-test("acuerdos: ambas partes los ven, terceros no; solo plataforma escribe", async () => {
+test("acuerdos: ambas partes los ven, terceros no; la transportista escribe solo los de sus clientes", async () => {
   await enTx(async (c, m) => {
     await ctx(c, { usuario: m.supC1, empresa: m.C1 });
     assert.equal((await c.query("SELECT 1 FROM acuerdos_transporte")).rowCount, 1);
@@ -223,8 +239,33 @@ test("acuerdos: ambas partes los ven, terceros no; solo plataforma escribe", asy
     await ctx(c, { usuario: m.coordT2, empresa: m.T2 });
     assert.equal((await c.query("SELECT 1 FROM acuerdos_transporte")).rowCount, 0);
 
+    // Cliente creado por la plataforma: la transportista no puede firmar el acuerdo.
     await ctx(c, { usuario: m.adminT1, empresa: m.T1 });
     await rechaza(c, "INSERT INTO acuerdos_transporte (empresa_cliente_id, empresa_transportista_id) VALUES ($1,$2)", [m.C2, m.T1]);
+
+    // Cliente dado de alta por la propia transportista: si puede crear y cambiar el acuerdo.
+    await ctx(c, { plataforma: true });
+    const clientePropio = (
+      await c.query(
+        "INSERT INTO empresas (razon_social, identificador_fiscal, pais, es_demo, creado_por_empresa_id) VALUES ('Cliente T1',$1,'VE',true,$2) RETURNING id",
+        [`CT1-${randomUUID().slice(0, 8)}`, m.T1],
+      )
+    ).rows[0].id as string;
+    await c.query("INSERT INTO empresa_capacidades (empresa_id, capacidad) VALUES ($1,'cliente')", [clientePropio]);
+
+    await ctx(c, { usuario: m.adminT1, empresa: m.T1 });
+    const creado = await c.query(
+      "INSERT INTO acuerdos_transporte (empresa_cliente_id, empresa_transportista_id) VALUES ($1,$2) RETURNING id",
+      [clientePropio, m.T1],
+    );
+    assert.equal(creado.rowCount, 1);
+    const actualizado = await c.query(
+      "UPDATE acuerdos_transporte SET estado='terminado' WHERE empresa_transportista_id=$1",
+      [m.T1],
+    );
+    assert.equal(actualizado.rowCount, 2, "actualiza los dos acuerdos visibles de T1");
+
+    await ctx(c, { usuario: m.coordT1, empresa: m.T1 });
     assert.equal((await c.query("UPDATE acuerdos_transporte SET estado='terminado'")).rowCount, 0);
   });
 });

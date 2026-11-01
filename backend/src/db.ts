@@ -6,6 +6,7 @@ export interface Ctx {
   usuarioId: string | null;
   empresaId: string | null;
   plataforma: boolean;
+  permisos?: string[];
   modoAuth?: boolean;
 }
 
@@ -18,8 +19,14 @@ export async function withContext<T>(ctx: Ctx, fn: (c: pg.PoolClient) => Promise
   try {
     await c.query("BEGIN");
     await c.query(
-      "SELECT set_config('app.usuario_id',$1,true), set_config('app.empresa_id',$2,true), set_config('app.plataforma',$3,true), set_config('app.modo',$4,true)",
-      [ctx.usuarioId ?? "", ctx.empresaId ?? "", ctx.plataforma ? "on" : "off", ctx.modoAuth ? "auth" : ""],
+      "SELECT set_config('app.usuario_id',$1,true), set_config('app.empresa_id',$2,true), set_config('app.plataforma',$3,true), set_config('app.modo',$4,true), set_config('app.permisos',$5,true)",
+      [
+        ctx.usuarioId ?? "",
+        ctx.empresaId ?? "",
+        ctx.plataforma ? "on" : "off",
+        ctx.modoAuth ? "auth" : "",
+        (ctx.permisos ?? []).join(","),
+      ],
     );
     const r = await fn(c);
     await c.query("COMMIT");
