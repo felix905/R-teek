@@ -90,3 +90,18 @@
   pertenecen a H5. El servidor no valida QR offline: al sincronizar, valida el
   token opaco contra el hash vigente y devuelve el resultado autoritativo.
   También faltan la experiencia móvil, reportes y sitio público.
+
+## H5 — Aplicación Expo (bloqueado)
+
+- **Inspección:** `mobile/` solo contiene `.gitkeep`; no hay paquete móvil ni
+  dependencias Expo/React Native/Expo Router/SQLite/SecureStore en el
+  `pnpm-lock.yaml`.
+- **Bloqueo:** el usuario prohíbe instalar dependencias nuevas sin autorización.
+  Sin esas dependencias no es posible construir ni probar una app Expo real; no
+  se creó un prototipo que aparente estar integrado. Se registró el bloqueo en
+  `docs/bloqueos.md`.
+- **Decisión de pnpm:** se conserva `shamefully-hoist=false`; Metro no se ha
+  ejecutado con una app Expo, por lo que cambiar el linker sería especulativo.
+  Revisarlo después de autorizar dependencias y probar el bundler.
+- **Queda:** autorización para añadir/instalar dependencias Expo y, para la
+  aceptación final, teléfono Android. Continúo H6, que no depende de la app.

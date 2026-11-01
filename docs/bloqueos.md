@@ -10,6 +10,13 @@
 
 ## Pendientes de dispositivo o cuenta
 
+- **H5 — autorización de dependencias:** `mobile/` solo contiene el marcador
+  inicial y no hay Expo, Expo Router, SQLite, SecureStore ni React Native en el
+  lockfile. No se puede construir ni validar una app Expo sin añadir e instalar
+  esas dependencias. La regla vigente prohíbe instalarlas sin autorización; H5
+  queda bloqueado hasta autorizar su incorporación. No se cambió
+  `node-linker`: la configuración actual no usa hoisting y su necesidad debe
+  probarse con Metro una vez aprobadas las dependencias.
 - **H5 — dispositivo Android:** para aceptar el hito móvil se requiere probar
   inicio de sesión, cámara/escáner QR, ubicación y pérdida/recuperación de red
   en un teléfono Android real. El desarrollo y typecheck local pueden avanzar.
