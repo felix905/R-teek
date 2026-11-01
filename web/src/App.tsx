@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, cargarSesion, guardarSesion, mensajeError, type Sesion, type VistaSesion } from "./api";
 import { Acuerdos, Asignaciones, Clientes, Conductores, Empleados, Empresas, MisServicios, Rutas, Servicios, SolicitudesServicio, Usuarios, Vehiculos } from "./Paginas";
+import { Publico } from "./Publico";
+import { Reportes } from "./Reportes";
 import "./App.css";
 
 type Salud = "cargando" | "ok" | "error";
 
-function Login(p: { onEntrar: (s: Sesion) => void }) {
+function Login(p: { onEntrar: (s: Sesion) => void; onVolver: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +28,7 @@ function Login(p: { onEntrar: (s: Sesion) => void }) {
 
   return (
     <main className="login">
+      <button className="publico-volver" type="button" onClick={p.onVolver}>← Volver a Transruta</button>
       <h1>Transruta</h1>
       <p className="ayuda">Inicia sesión para continuar.</p>
       <form onSubmit={(e) => void enviar(e)}>
@@ -108,7 +111,12 @@ export default function App() {
     }
   }, [sesion, salir]);
 
-  if (!sesion) return <Login onEntrar={entrar} />;
+  if (location.pathname === "/privacidad") return <Publico pagina="privacidad" />;
+  if (location.pathname === "/terminos") return <Publico pagina="terminos" />;
+  if (!sesion && location.pathname !== "/login") {
+    return <Publico pagina="inicio" onLogin={() => location.assign("/login")} />;
+  }
+  if (!sesion) return <Login onEntrar={entrar} onVolver={() => location.assign("/")} />;
 
   const cerrarSesion = () => {
     api("/api/auth/logout", { method: "POST", token: sesion.token }).catch(() => undefined).finally(salir);
@@ -129,6 +137,7 @@ export default function App() {
   if (tiene("conductores.ver", "conductores.gestionar")) tabs.push({ id: "conductores", label: "Conductores" });
   if (tiene("rutas.ver", "rutas.gestionar")) tabs.push({ id: "rutas", label: "Rutas" });
   if (sesion.plataforma || tiene("servicios.ver", "servicios.gestionar")) tabs.push({ id: "servicios", label: "Servicios" });
+  if (sesion.plataforma || tiene("servicios.ver")) tabs.push({ id: "reportes", label: "Reportes" });
   if (tiene("solicitudes_servicio.ver", "solicitudes_servicio.crear", "solicitudes_servicio.gestionar")) {
     tabs.push({ id: "solicitudes", label: "Solicitudes" });
   }
@@ -181,6 +190,7 @@ export default function App() {
         {activa === "conductores" && <Conductores sesion={sesion} onExpira={salir} />}
         {activa === "rutas" && <Rutas sesion={sesion} onExpira={salir} />}
         {activa === "servicios" && <Servicios sesion={sesion} onExpira={salir} />}
+        {activa === "reportes" && <Reportes sesion={sesion} onExpira={salir} />}
         {activa === "solicitudes" && <SolicitudesServicio sesion={sesion} onExpira={salir} />}
         {activa === "asignaciones" && <Asignaciones sesion={sesion} onExpira={salir} />}
         {activa === "mis-servicios" && <MisServicios sesion={sesion} onExpira={salir} />}

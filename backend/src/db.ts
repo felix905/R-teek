@@ -8,6 +8,7 @@ export interface Ctx {
   plataforma: boolean;
   permisos?: string[];
   modoAuth?: boolean;
+  modoPublico?: boolean;
 }
 
 /**
@@ -24,7 +25,7 @@ export async function withContext<T>(ctx: Ctx, fn: (c: pg.PoolClient) => Promise
         ctx.usuarioId ?? "",
         ctx.empresaId ?? "",
         ctx.plataforma ? "on" : "off",
-        ctx.modoAuth ? "auth" : "",
+        ctx.modoPublico ? "publico" : ctx.modoAuth ? "auth" : "",
         (ctx.permisos ?? []).join(","),
       ],
     );

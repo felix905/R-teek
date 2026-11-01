@@ -105,3 +105,26 @@
   Revisarlo después de autorizar dependencias y probar el bundler.
 - **Queda:** autorización para añadir/instalar dependencias Expo y, para la
   aceptación final, teléfono Android. Continúo H6, que no depende de la app.
+
+## H6 — Reportes y sitio público
+
+- **Hecho:** migración 016 añade `solicitudes_web` con RLS forzada, inserción
+  únicamente en contexto público explícito, lectura y gestión limitadas a
+  plataforma, protección de datos recibidos y sin `DELETE` para `pb_app`.
+  `POST /api/publico/contacto` valida y normaliza los datos, requiere aceptación
+  de privacidad y limita el envío a cinco solicitudes por hora. La web incluye
+  inicio comercial, formulario conectado a la API y páginas provisionales de
+  privacidad y términos.
+- **Reportes:** se añadieron filtros por fecha, servicio, ruta, conductor,
+  vehículo y tipo; las consultas respetan RLS y cada exportación queda
+  auditada. Se descargan Excel compatible mediante SpreadsheetML (`.xls`) y
+  PDF generado en el servidor, sin dependencias nuevas. La pantalla web expone
+  los filtros y ambas descargas.
+- **Validación final:** `pnpm migrar` terminó correctamente y confirmó
+  migración 016 aplicada. `pnpm typecheck` terminó correctamente en backend,
+  shared y web. La suite backend completa terminó con 72 pruebas aprobadas y
+  0 fallidas. `pnpm --filter @pb-transporte/web build` terminó correctamente.
+  `git diff --check` terminó sin errores.
+- **Queda:** H5 sigue bloqueado por la autorización de dependencias Expo y el
+  dispositivo para pruebas. H2 requiere definir la caducidad de invitaciones.
+  H7 es el siguiente hito independiente.

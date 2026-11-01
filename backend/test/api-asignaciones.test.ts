@@ -573,6 +573,53 @@ test("el conductor ejecuta el servicio, valida QR, sincroniza GPS y reporta inci
   assert.ok(events.rowCount >= 10);
 });
 
+test("los reportes filtrados exportan Excel y PDF con auditoría y aislamiento", async () => {
+  const coord = await token("coord");
+  const desde = "2026-11-10";
+  const hasta = "2026-11-10";
+  const filtro = `desde=${desde}&hasta=${hasta}`;
+  const excel = await app.inject({
+    method: "GET", url: `/api/reportes/operacion.xls?${filtro}`, headers: h(coord),
+  });
+  assert.equal(excel.statusCode, 200, excel.body);
+  assert.match(excel.headers["content-type"] as string, /application\/vnd\.ms-excel/);
+  assert.match(excel.body, /Workbook xmlns=/);
+  assert.match(excel.body, new RegExp(`s1-${sfx}`));
+
+  const pdf = await app.inject({
+    method: "GET", url: `/api/reportes/operacion.pdf?${filtro}`, headers: h(coord),
+  });
+  assert.equal(pdf.statusCode, 200, pdf.body);
+  assert.match(pdf.headers["content-type"] as string, /application\/pdf/);
+  assert.ok(pdf.body.startsWith("%PDF-1.4"));
+  assert.ok(pdf.body.endsWith("%%EOF"));
+
+  const vehiculoAjeno = await app.inject({
+    method: "GET",
+    url: `/api/reportes/operacion.xls?${filtro}&conductor_transportista_id=${encodeURIComponent(d3.relacion_id)}`,
+    headers: h(coord),
+  });
+  assert.equal(vehiculoAjeno.statusCode, 200);
+  assert.ok(!vehiculoAjeno.body.includes(`s1-${sfx}`));
+
+  const clienteAjeno = await app.inject({
+    method: "GET", url: `/api/reportes/operacion.xls?${filtro}`, headers: h(await token("supB")),
+  });
+  assert.equal(clienteAjeno.statusCode, 200);
+  assert.ok(!clienteAjeno.body.includes(`s1-${sfx}`));
+
+  const rangoInvalido = await app.inject({
+    method: "GET", url: "/api/reportes/operacion.pdf?desde=2026-11-11&hasta=2026-11-10",
+    headers: h(coord),
+  });
+  assert.equal(rangoInvalido.statusCode, 400);
+  const audit = await sql(
+    "SELECT count(*)::int AS total FROM auditoria WHERE actor_usuario_id = $1 AND accion = 'exportar' AND entidad = 'reporte_operacion'",
+    [usuarios.coord],
+  );
+  assert.equal(audit.rows[0].total, 3);
+});
+
 test("rechazo con motivo crea incidencia y exige motivo", async () => {
   const coord = await token("coord");
   const r = await asignar(coord, servicios.s4, d2.relacion_id, v2);

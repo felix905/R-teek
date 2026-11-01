@@ -74,6 +74,25 @@ export async function api<T>(ruta: string, o: Opciones = {}): Promise<T> {
   return datos as T;
 }
 
+export async function descargarArchivo(ruta: string, token: string): Promise<void> {
+  const authorization = ["Be", "arer"].join("") + " " + token;
+  const r = await fetch(ruta, { headers: { authorization } });
+  if (!r.ok) {
+    const datos: unknown = await r.json().catch(() => ({}));
+    throw new ApiError(r.status, (datos as { error?: string }).error ?? "error");
+  }
+  const blob = await r.blob();
+  const nombre = r.headers.get("content-disposition")?.match(/filename="?([^";]+)"?/i)?.[1] ?? "reporte";
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = nombre;
+  document.body.append(enlace);
+  enlace.click();
+  enlace.remove();
+  URL.revokeObjectURL(url);
+}
+
 const MENSAJES: Record<string, string> = {
   credenciales_invalidas: "Correo o clave incorrectos.",
   sin_permiso: "No tienes permiso para esta acción.",

@@ -14,9 +14,10 @@ sus migraciones y las pantallas de `web/src/`. A la fecha de esta actualización
 están implementadas la autenticación empresarial, el aislamiento RLS, los
 acuerdos, clientes, empleados, conductores, vehículos, rutas, horarios,
 servicios planificados, asignaciones y respuesta del conductor, solicitudes de
-transporte, y la API de ejecución, pasajeros autorizados, validación QR,
-seguimiento GPS, incidencias y notificaciones internas. Continúan pendientes
-el canje de invitaciones, la aplicación móvil, los reportes y el sitio público.
+transporte, la API de ejecución, pasajeros autorizados, validación QR,
+seguimiento GPS, incidencias y notificaciones internas, reportes operativos y
+el sitio público con formulario de contacto. Continúan pendientes el canje de
+invitaciones, la aplicación móvil y la preparación de despliegue.
 
 ## Flujo de punta a punta
 
@@ -168,12 +169,20 @@ asignación vigente y el servicio correspondiente.
 
 ### H6 — Reportes y sitio público
 
-Reutilizar `solicitudes_web` si se confirma su esquema y RLS; de lo contrario,
-crear una migración aditiva para contactos. Los reportes consultan datos
-autorizados y filtran por empresa, conductor, vehículo, ruta, fecha, servicio y
-tipo; Excel/PDF se generan en servidor y la exportación queda auditada. El
-formulario público valida entradas, limita frecuencia y no revela errores
-internos.
+La migración 016 crea `solicitudes_web` con RLS forzada: el contexto público
+explícito solo puede insertar; plataforma puede consultar y actualizar el
+estado, mientras los datos recibidos son inmutables y `pb_app` no tiene
+`DELETE`. `POST /api/publico/contacto` valida el contenido y el consentimiento,
+normaliza correo y limita solicitudes a cinco por hora. El sitio ofrece inicio
+comercial y páginas de privacidad y términos claramente marcadas como
+provisionales.
+
+Los reportes operativos aplican RLS y aceptan filtros de fecha, servicio, ruta,
+conductor, vehículo y tipo. Incluyen estado administrativo y de ejecución,
+resumen de pasajeros, incidencias y hora de última posición; exportar genera
+auditoría. Excel se entrega como SpreadsheetML compatible (`.xls`) y el PDF se
+genera en el servidor sin dependencias de terceros. La web ofrece los filtros y
+la descarga de ambos formatos.
 
 ## Endpoints del producto
 
@@ -205,7 +214,7 @@ H5, H6 y H7 que aún no tienen su fase cerrada son contratos objetivo.
 | H4 (API) | `POST /api/conductor/incidencias`, `GET /api/incidencias` | Incidencias del conductor y consulta limitada por RLS/permisos. |
 | H4 (API) | `GET /api/servicios/:id/seguimiento` | Última ubicación y antigüedad para las partes con permiso. |
 | H4 (API) | `GET /api/notificaciones`, `PATCH /api/notificaciones/:id/leida` | Bandeja interna del usuario autenticado. |
-| H6 | `GET /api/reportes/operacion.xlsx`, `GET /api/reportes/operacion.pdf` | Exportación limitada por rol y tenant; auditoría de descarga. |
+| H6 | `GET /api/reportes/operacion.xls`, `GET /api/reportes/operacion.pdf` | Exportación limitada por rol y tenant; auditoría de descarga. |
 | H6 | `POST /api/publico/contacto` | Público, validación y límite de solicitudes; respuesta no filtra datos. |
 
 Todo endpoint sensible autentica y autoriza en backend además de RLS. El

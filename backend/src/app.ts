@@ -176,6 +176,50 @@ export async function buildApp(opts: AppOpts = {}) {
   app.get("/salud", healthHandler);
   app.get("/api/salud", healthHandler);
 
+  app.post(
+    "/api/publico/contacto",
+    {
+      config: { rateLimit: { max: 5, timeWindow: "1 hour" } },
+      schema: {
+        body: {
+          type: "object",
+          required: ["nombre","email","empresa","mensaje","acepto_privacidad"],
+          additionalProperties: false,
+          properties: {
+            nombre: { type: "string", minLength: 2, maxLength: 150 },
+            email: { type: "string", format: "email", maxLength: 254 },
+            empresa: { type: "string", minLength: 2, maxLength: 200 },
+            telefono: { type: "string", maxLength: 40 },
+            mensaje: { type: "string", minLength: 10, maxLength: 3000 },
+            acepto_privacidad: { type: "boolean", const: true },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const b = req.body as {
+        nombre: string; email: string; empresa: string; telefono?: string;
+        mensaje: string; acepto_privacidad: true;
+      };
+      const nombre = b.nombre.trim();
+      const email = b.email.trim().toLowerCase();
+      const empresa = b.empresa.trim();
+      const mensaje = b.mensaje.trim();
+      if (nombre.length < 2 || !email || empresa.length < 2 || mensaje.length < 10) {
+        return reply.code(400).send({ error: "datos_invalidos" });
+      }
+      await withContext(
+        { usuarioId: null, empresaId: null, plataforma: false, modoPublico: true },
+        (c) => c.query(
+          `INSERT INTO solicitudes_web (nombre, email, empresa, telefono, mensaje, version_privacidad)
+           VALUES ($1,$2,$3,$4,$5,'provisional-v1')`,
+          [nombre, email, empresa, b.telefono?.trim() || null, mensaje],
+        ),
+      );
+      return reply.code(201).send({ recibido: true });
+    },
+  );
+
   // ---------- Autenticacion ----------
   async function autenticar(req: FastifyRequest, reply: FastifyReply) {
     const h = req.headers.authorization;
