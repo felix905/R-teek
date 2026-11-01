@@ -70,6 +70,26 @@ async function token(n: string): Promise<string> {
   assert.equal(r.statusCode, 200);
   return r.json().token as string;
 }
+
+async function vincularEmpleado(tokenAdmin: string, id: string) {
+  const email = mail("empleado");
+  const password = `Clave-empleado-${sfx}`;
+  const invitacion = await app.inject({
+    method: "POST",
+    url: "/api/invitaciones",
+    headers: h(tokenAdmin),
+    payload: { tipo_sujeto: "empleado", empleado_id: id, email },
+  });
+  assert.equal(invitacion.statusCode, 201, invitacion.body);
+  const canje = await app.inject({
+    method: "POST",
+    url: "/api/invitaciones/canjear",
+    payload: { codigo: invitacion.json().codigo, nombre: "Empleado QR", password },
+  });
+  assert.equal(canje.statusCode, 201, canje.body);
+  return canje.json() as { qr_token: string; token: string };
+}
+
 const h = (t: string) => ({ authorization: `Bearer ${t}` });
 
 interface Empleado { id: string; nombres: string; apellidos: string; codigo_empleado: string | null; documento_tipo: string | null; documento_numero: string | null; telefono: string | null }
@@ -95,6 +115,7 @@ after(async () => {
   try {
     await limpiar("auditoria", `empresa_id IN ${emp}`, f);
     await limpiar("auditoria", `actor_usuario_id IN ${usr}`, [patron]);
+    await limpiar("invitaciones", `empresa_id IN ${emp}`, f);
     await limpiar("empleado_qr", `empresa_id IN ${emp}`, f);
     await limpiar("empleados", `empresa_id IN ${emp}`, f);
     await limpiar("vehiculos", `empresa_id IN ${emp}`, f);
@@ -124,7 +145,8 @@ test("QR: revocar, segundo intento 404, renovar deja activo nuevo y conserva his
     payload: { nombres: "Luis", apellidos: "Qr", codigo_empleado: `Q-${sfx}` },
   });
   assert.equal(crear.statusCode, 201);
-  const { id, qr_token } = crear.json() as { id: string; qr_token: string };
+  const { id } = crear.json() as { id: string };
+  const empleado = await vincularEmpleado(a, id);
 
   const revocar = await app.inject({
     method: "POST", url: `/api/empleados/${id}/qr/revocar`, headers: h(a), payload: { motivo: "prueba" },
@@ -139,9 +161,9 @@ test("QR: revocar, segundo intento 404, renovar deja activo nuevo y conserva his
   const otraVez = await app.inject({ method: "POST", url: `/api/empleados/${id}/qr/revocar`, headers: h(a) });
   assert.equal(otraVez.statusCode, 404);
 
-  const renovar = await app.inject({ method: "POST", url: `/api/empleados/${id}/qr/renovar`, headers: h(a) });
+  const renovar = await app.inject({ method: "POST", url: "/api/empleado/qr/renovar", headers: h(empleado.token) });
   assert.equal(renovar.statusCode, 200);
-  assert.notEqual((renovar.json() as { qr_token: string }).qr_token, qr_token);
+  assert.notEqual((renovar.json() as { qr_token: string }).qr_token, empleado.qr_token);
 
   const despues = await sql(
     `SELECT count(*)::int AS total, count(*) FILTER (WHERE revocado_en IS NULL)::int AS activos,

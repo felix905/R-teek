@@ -79,6 +79,26 @@ async function token(n: string): Promise<string> {
   assert.equal(r.statusCode, 200, `login de ${n}`);
   return r.json().token as string;
 }
+
+async function vincularEmpleado(tokenAdmin: string, id: string) {
+  const email = mail("pasajero");
+  const password = `Clave-pasajero-${sfx}`;
+  const invitacion = await app.inject({
+    method: "POST",
+    url: "/api/invitaciones",
+    headers: h(tokenAdmin),
+    payload: { tipo_sujeto: "empleado", empleado_id: id, email },
+  });
+  assert.equal(invitacion.statusCode, 201, invitacion.body);
+  const canje = await app.inject({
+    method: "POST",
+    url: "/api/invitaciones/canjear",
+    payload: { codigo: invitacion.json().codigo, nombre: "Pasajera", password },
+  });
+  assert.equal(canje.statusCode, 201, canje.body);
+  return canje.json() as { qr_token: string; token: string };
+}
+
 const h = (t: string) => ({ authorization: `Bearer ${t}` });
 
 interface Asignacion {
@@ -213,6 +233,7 @@ after(async () => {
     await limpiar("posiciones_gps", `empresa_transportista_id IN ${emp}`, f);
     await limpiar("validaciones_qr", `empresa_transportista_id IN ${emp}`, f);
     await limpiar("pasajeros_servicio", `empresa_transportista_id IN ${emp} OR empresa_cliente_id IN ${emp}`, f);
+    await limpiar("invitaciones", `empresa_id IN ${emp}`, f);
     await limpiar("empleado_qr", `empresa_id IN ${emp}`, f);
     await limpiar("empleados", `empresa_id IN ${emp}`, f);
     await limpiar("incidencias", `empresa_id IN ${emp}`, f);
@@ -412,7 +433,8 @@ test("el conductor ejecuta el servicio, valida QR, sincroniza GPS y reporta inci
     payload: { nombres: "Pasajera", apellidos: `H4-${sfx}`, codigo_empleado: `H4-${sfx}` },
   });
   assert.equal(altaEmpleado.statusCode, 201);
-  const empleado = altaEmpleado.json() as { id: string; qr_token: string };
+  const empleado = altaEmpleado.json() as { id: string };
+  const vinculoEmpleado = await vincularEmpleado(cliente, empleado.id);
   const altaPasajero = await app.inject({
     method: "POST", url: `/api/portal/servicios/${servicioId}/pasajeros`, headers: h(cliente),
     payload: { empleado_id: empleado.id },
@@ -466,17 +488,17 @@ test("el conductor ejecuta el servicio, valida QR, sincroniza GPS y reporta inci
         dispositivo_id: `device-${sfx}`,
       },
     });
-  const abordaje = await validar(empleado.qr_token, "abordaje", `qr-board-${sfx}`, 3);
+  const abordaje = await validar(vinculoEmpleado.qr_token, "abordaje", `qr-board-${sfx}`, 3);
   assert.equal(abordaje.statusCode, 200, abordaje.body);
   assert.equal((abordaje.json() as { resultado: string }).resultado, "confirmada");
-  const abordajeRetry = await validar(empleado.qr_token, "abordaje", `qr-board-${sfx}`, 3);
+  const abordajeRetry = await validar(vinculoEmpleado.qr_token, "abordaje", `qr-board-${sfx}`, 3);
   assert.deepEqual(abordajeRetry.json(), abordaje.json());
 
-  const secuencia = await validar(empleado.qr_token, "abordaje", `qr-double-${sfx}`, 4);
+  const secuencia = await validar(vinculoEmpleado.qr_token, "abordaje", `qr-double-${sfx}`, 4);
   assert.equal((secuencia.json() as { resultado: string }).resultado, "secuencia_invalida");
-  assert.equal((await validar(empleado.qr_token, "descenso", `qr-drop-${sfx}`, 5)).statusCode, 200);
+  assert.equal((await validar(vinculoEmpleado.qr_token, "descenso", `qr-drop-${sfx}`, 5)).statusCode, 200);
   assert.equal(
-    (await validar(empleado.qr_token, "abordaje", `qr-reboard-${sfx}`, 6)).json().resultado,
+    (await validar(vinculoEmpleado.qr_token, "abordaje", `qr-reboard-${sfx}`, 6)).json().resultado,
     "confirmada",
   );
   assert.equal(
@@ -534,7 +556,7 @@ test("el conductor ejecuta el servicio, valida QR, sincroniza GPS y reporta inci
     payload: { motivo: "prueba H4" },
   });
   assert.equal(revoke.statusCode, 200);
-  const revokedValidation = await validar(empleado.qr_token, "descenso", `qr-revoked-${sfx}`, 11);
+  const revokedValidation = await validar(vinculoEmpleado.qr_token, "descenso", `qr-revoked-${sfx}`, 11);
   assert.equal(revokedValidation.statusCode, 200, revokedValidation.body);
   assert.equal((revokedValidation.json() as { resultado: string }).resultado, "qr_revocado");
 

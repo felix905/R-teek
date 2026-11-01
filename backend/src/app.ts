@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } from "fastify";
 import type pg from "pg";
@@ -44,6 +45,8 @@ export interface AppOpts {
   loginMax?: number;
   logger?: boolean;
 }
+
+class InvitacionError extends Error {}
 
 const CTX_AUTH: Ctx = { usuarioId: null, empresaId: null, plataforma: false, modoAuth: true };
 // Hash ficticio para igualar tiempos cuando el usuario no existe.
@@ -383,6 +386,243 @@ export async function buildApp(opts: AppOpts = {}) {
       await autenticar(req, reply);
       if (reply.sent) return reply;
       return vistaSesion(req.sesion!);
+    },
+  );
+
+  app.post(
+    "/api/invitaciones/canjear",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "1 hour" } },
+      schema: {
+        body: {
+          type: "object",
+          required: ["codigo"],
+          additionalProperties: false,
+          properties: {
+            codigo: { type: "string", minLength: 32, maxLength: 100 },
+            nombre: { type: "string", minLength: 1, maxLength: 200 },
+            password: { type: "string", minLength: 12, maxLength: 200 },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (req.headers.authorization) {
+        await autenticar(req, reply);
+        if (reply.sent) return reply;
+      }
+      const body = req.body as { codigo: string; nombre?: string; password?: string };
+      const invitationHash = hashToken(body.codigo);
+      const result = await withContext(
+        {
+          usuarioId: req.sesion?.usuarioId ?? null,
+          empresaId: null,
+          plataforma: false,
+          modoCanjeInvitacion: true,
+          invitacionHash: invitationHash,
+        },
+        async (c) => {
+          const found = await c.query(
+            `SELECT id, empresa_id, tipo_sujeto, empleado_id, conductor_transportista_id,
+                    email, rol_id, estado, expira_en
+               FROM invitaciones
+              WHERE codigo_hash = $1
+               `,
+            [invitationHash],
+          );
+          const invitation = found.rows[0] as {
+            id: string;
+            empresa_id: string;
+            tipo_sujeto: "empleado" | "conductor";
+            empleado_id: string | null;
+            conductor_transportista_id: string | null;
+            email: string;
+            rol_id: string;
+            estado: string;
+            expira_en: Date;
+          } | undefined;
+          if (!invitation) return { kind: "invalida" as const };
+
+          await c.query(
+            `SELECT set_config('app.invitacion_id',$1,true),
+                    set_config('app.invitacion_email',$2,true),
+                    set_config('app.empresa_id',$3,true)`,
+            [invitation.id, invitation.email, invitation.empresa_id],
+          );
+          const locked = await c.query(
+            `SELECT estado FROM invitaciones
+              WHERE id = $1 AND codigo_hash = $2
+              FOR UPDATE`,
+            [invitation.id, invitationHash],
+          );
+          if (!locked.rows[0] || locked.rows[0].estado !== "pendiente") return { kind: "invalida" as const };
+          const vigencia = await c.query("SELECT expira_en > now() AS vigente FROM invitaciones WHERE id = $1", [
+            invitation.id,
+          ]);
+          if (!vigencia.rows[0]?.vigente) {
+            await c.query("UPDATE invitaciones SET estado = 'caducada' WHERE id = $1", [invitation.id]);
+            await c.query(
+              `INSERT INTO auditoria
+                 (empresa_id, actor_usuario_id, actor_tipo, accion, entidad, entidad_id, ip, despues)
+               VALUES ($1,NULL,'sistema','caducar','invitacion',$2,$3,$4)`,
+              [invitation.empresa_id, invitation.id, req.ip, JSON.stringify({ motivo: "expirada_al_canjear" })],
+            );
+            return { kind: "caducada" as const };
+          }
+
+          const existing = await c.query(
+            "SELECT id, nombre, estado FROM usuarios WHERE lower(email) = $1",
+            [invitation.email],
+          );
+          let usuarioId: string;
+          if (existing.rows[0]) {
+            if (!req.sesion) return { kind: "requiere_sesion" as const };
+            if (req.sesion.email.toLowerCase() !== invitation.email) {
+              return { kind: "correo_no_coincide" as const };
+            }
+            usuarioId = req.sesion.usuarioId;
+          } else {
+            if (req.sesion) return { kind: "correo_no_coincide" as const };
+            if (!body.nombre || !body.password) return { kind: "datos_registro_requeridos" as const };
+            usuarioId = randomUUID();
+            await c.query("SELECT set_config('app.usuario_id',$1,true)", [usuarioId]);
+            await c.query(
+              "INSERT INTO usuarios (id, email, nombre, estado) VALUES ($1,$2,$3,'activo')",
+              [usuarioId, invitation.email, body.nombre.trim()],
+            );
+            await c.query(
+              "INSERT INTO credenciales (usuario_id, password_hash) VALUES ($1,$2)",
+              [usuarioId, await hashPassword(body.password)],
+            );
+          }
+
+          await c.query("SELECT set_config('app.usuario_id',$1,true)", [usuarioId]);
+          const membership = await c.query(
+            "SELECT estado FROM membresias WHERE empresa_id = $1 AND usuario_id = $2",
+            [invitation.empresa_id, usuarioId],
+          );
+          if (membership.rows[0] && membership.rows[0].estado !== "activa") {
+            return { kind: "membresia_no_activa" as const };
+          }
+          if (!membership.rows[0]) {
+            await c.query(
+              "INSERT INTO membresias (empresa_id, usuario_id, estado) VALUES ($1,$2,'activa')",
+              [invitation.empresa_id, usuarioId],
+            );
+          }
+          await c.query(
+            `INSERT INTO usuario_roles (usuario_id, rol_id, empresa_id)
+             VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+            [usuarioId, invitation.rol_id, invitation.empresa_id],
+          );
+
+          const used = await c.query(
+            `UPDATE invitaciones
+                SET estado = 'canjeada', canjeada_por = $2, canjeada_en = now()
+              WHERE id = $1 AND estado = 'pendiente' AND expira_en > now()
+              RETURNING id`,
+            [invitation.id, usuarioId],
+          );
+          if (!used.rows[0]) throw new Error("No se pudo consumir la invitacion en forma atomica");
+
+          if (invitation.tipo_sujeto === "empleado") {
+            const linked = await c.query(
+              `UPDATE empleados SET usuario_id = $2
+                WHERE id = $1 AND estado = 'activo' AND (usuario_id IS NULL OR usuario_id = $2)`,
+              [invitation.empleado_id, usuarioId],
+            );
+            if (linked.rowCount !== 1) throw new InvitacionError("sujeto_no_disponible");
+          } else {
+            const linked = await c.query(
+              `UPDATE conductores SET usuario_id = $2
+                WHERE id = (
+                  SELECT conductor_id FROM conductor_transportista
+                   WHERE id = $1 AND estado = 'activo'
+                )
+                  AND (usuario_id IS NULL OR usuario_id = $2)`,
+              [invitation.conductor_transportista_id, usuarioId],
+            );
+            if (linked.rowCount !== 1) throw new InvitacionError("sujeto_no_disponible");
+          }
+
+          let qrToken: string | null = null;
+          if (invitation.tipo_sujeto === "empleado") {
+            qrToken = nuevoToken();
+            await c.query(
+              `UPDATE empleado_qr
+                  SET revocado_en = now(), motivo_revocacion = 'emision_por_canje'
+                WHERE empleado_id = $1 AND revocado_en IS NULL`,
+              [invitation.empleado_id],
+            );
+            await c.query(
+              "INSERT INTO empleado_qr (empresa_id, empleado_id, token_hash) VALUES ($1,$2,$3)",
+              [invitation.empresa_id, invitation.empleado_id, hashToken(qrToken)],
+            );
+          }
+
+          const sesion = await contextoDeUsuario(c, usuarioId, invitation.empresa_id);
+          if (!sesion) throw new Error("No se pudo crear el contexto de la cuenta vinculada");
+          const token = nuevoToken();
+          const sessionRow = (
+            await c.query(
+              `INSERT INTO sesiones (usuario_id, empresa_id, refresh_hash, expira_en, ip, user_agent)
+               VALUES ($1,$2,$3,now() + interval '8 hours',$4,$5)
+               RETURNING expira_en`,
+              [usuarioId, invitation.empresa_id, hashToken(token), req.ip, (req.headers["user-agent"] ?? "").slice(0, 300)],
+            )
+          ).rows[0];
+          await c.query(
+            `INSERT INTO auditoria
+               (empresa_id, actor_usuario_id, actor_tipo, accion, entidad, entidad_id, ip, despues)
+             VALUES ($1,$2,'usuario','canjear','invitacion',$3,$4,$5)`,
+            [
+              invitation.empresa_id,
+              usuarioId,
+              invitation.id,
+              req.ip,
+              JSON.stringify({ tipo_sujeto: invitation.tipo_sujeto }),
+            ],
+          );
+          const session: Sesion = {
+            sesionId: "",
+            usuarioId,
+            nombre: (existing.rows[0]?.nombre as string | undefined) ?? body.nombre?.trim() ?? "",
+            email: invitation.email,
+            empresaId: invitation.empresa_id,
+            plataforma: sesion.plataforma,
+            roles: sesion.roles.filter((r) => r.empresa_id === null || r.empresa_id === invitation.empresa_id),
+            empresa: sesion.empresa ? soloEmpresa(sesion.empresa) : null,
+            empresas: sesion.empresas.map(soloEmpresa),
+            permisos: sesion.permisos,
+          };
+          return {
+            kind: "canjeada" as const,
+            respuesta: {
+              token,
+              expira_en: sessionRow.expira_en as string,
+              ...vistaSesion(session),
+              qr_token: qrToken,
+            },
+          };
+        },
+      ).catch((e: unknown) => {
+        if (e instanceof InvitacionError) return { kind: "sujeto_no_disponible" as const };
+        throw e;
+      });
+      if (result.kind === "invalida") return reply.code(410).send({ error: "invitacion_no_valida" });
+      if (result.kind === "caducada") return reply.code(410).send({ error: "invitacion_caducada" });
+      if (result.kind === "requiere_sesion") return reply.code(401).send({ error: "invitacion_requiere_sesion" });
+      if (result.kind === "correo_no_coincide") return reply.code(403).send({ error: "correo_invitacion_no_coincide" });
+      if (result.kind === "datos_registro_requeridos") {
+        return reply.code(400).send({ error: "datos_registro_requeridos" });
+      }
+      if (result.kind === "membresia_no_activa") {
+        return reply.code(403).send({ error: "membresia_no_activa" });
+      }
+      if (result.kind === "sujeto_no_disponible") {
+        return reply.code(409).send({ error: "sujeto_no_disponible" });
+      }
+      return reply.code(201).send(result.respuesta);
     },
   );
 

@@ -43,7 +43,6 @@ export async function registrarEmpleados(herramientas: Herramientas) {
       if (!s.empresaId) return sinEmpresa(reply);
       const b = req.body as EmpleadoBody;
       const id = randomUUID();
-      const token = nuevoToken();
       try {
         await withContext(ctxDe(s), async (c) => {
           await c.query(
@@ -51,36 +50,41 @@ export async function registrarEmpleados(herramientas: Herramientas) {
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
             [id, s.empresaId, b.codigo_empleado ?? null, b.nombres, b.apellidos, b.documento_tipo ?? null, b.documento_numero ?? null, b.telefono ?? null],
           );
-          await c.query("INSERT INTO empleado_qr (empresa_id, empleado_id, token_hash) VALUES ($1,$2,$3)", [s.empresaId, id, hashToken(token)]);
           await auditar(c, s, req.ip, "crear", "empleado", id, { codigo_empleado: b.codigo_empleado ?? null });
         });
       } catch (e) {
         return mapear(reply, e);
       }
-      return reply.code(201).send({ id, qr_token: token }); // el token se muestra una sola vez
+      return reply.code(201).send({ id });
     },
   );
 
   app.post(
-    "/api/empleados/:id/qr/renovar",
-    { preHandler: requiere("qr.gestionar"), schema: { params: uuidParam } },
+    "/api/empleado/qr/renovar",
+    { preHandler: requiere("empleado.qr.renovar") },
     async (req, reply) => {
       const s = req.sesion!;
-      const { id } = req.params as { id: string };
+      if (!s.empresaId) return sinEmpresa(reply);
       const token = nuevoToken();
       try {
-        const ok = await withContext(ctxDe(s), async (c) => {
-          const e = await c.query("SELECT empresa_id FROM empleados WHERE id = $1", [id]);
-          if (!e.rows[0]) return false;
+        const empleadoId = await withContext(ctxDe(s), async (c) => {
+          const e = await c.query(
+            "SELECT id, empresa_id FROM empleados WHERE usuario_id = $1 AND estado = 'activo'",
+            [s.usuarioId],
+          );
+          if (!e.rows[0]) return null;
           await c.query(
             "UPDATE empleado_qr SET revocado_en = now(), motivo_revocacion = 'renovacion' WHERE empleado_id = $1 AND revocado_en IS NULL",
-            [id],
+            [e.rows[0].id],
           );
-          await c.query("INSERT INTO empleado_qr (empresa_id, empleado_id, token_hash) VALUES ($1,$2,$3)", [e.rows[0].empresa_id, id, hashToken(token)]);
-          await auditar(c, s, req.ip, "renovar_qr", "empleado", id, null);
-          return true;
+          await c.query(
+            "INSERT INTO empleado_qr (empresa_id, empleado_id, token_hash) VALUES ($1,$2,$3)",
+            [e.rows[0].empresa_id, e.rows[0].id, hashToken(token)],
+          );
+          await auditar(c, s, req.ip, "renovar_qr", "empleado", e.rows[0].id as string, null);
+          return e.rows[0].id as string;
         });
-        if (!ok) return reply.code(404).send({ error: "no_encontrado" });
+        if (!empleadoId) return reply.code(404).send({ error: "no_encontrado" });
       } catch (e) {
         return mapear(reply, e);
       }

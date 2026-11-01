@@ -70,6 +70,31 @@ async function token(n: string): Promise<string> {
   assert.equal(r.statusCode, 200);
   return r.json().token as string;
 }
+
+async function vincularEmpleado(tokenAdmin: string, id: string, n: string) {
+  const email = mail(n);
+  const password = `Clave-empleado-${sfx}`;
+  const invitacion = await app.inject({
+    method: "POST",
+    url: "/api/invitaciones",
+    headers: h(tokenAdmin),
+    payload: { tipo_sujeto: "empleado", empleado_id: id, email },
+  });
+  assert.equal(invitacion.statusCode, 201, invitacion.body);
+  const canje = await app.inject({
+    method: "POST",
+    url: "/api/invitaciones/canjear",
+    payload: { codigo: invitacion.json().codigo, nombre: `Test ${n}`, password },
+  });
+  assert.equal(canje.statusCode, 201, canje.body);
+  return { ...canje.json(), email, password } as {
+    qr_token: string;
+    token: string;
+    email: string;
+    password: string;
+  };
+}
+
 const h = (t: string) => ({ authorization: `Bearer ${t}` });
 
 before(async () => {
@@ -88,6 +113,7 @@ after(async () => {
   const usr = "(SELECT id FROM usuarios WHERE email LIKE $1)";
   const f = [`%-${sfx}`];
   await limpiar("auditoria", `empresa_id IN ${emp}`, f);
+  await limpiar("invitaciones", `empresa_id IN ${emp}`, f);
   await limpiar("empleado_qr", `empresa_id IN ${emp}`, f);
   await limpiar("empleados", `empresa_id IN ${emp}`, f);
   await limpiar("vehiculos", `empresa_id IN ${emp}`, f);
@@ -105,7 +131,7 @@ after(async () => {
   await pool.end();
 });
 
-test("empleados: alta con QR, auditoria, aislamiento entre clientes y permisos", async () => {
+test("empleados: alta sin QR, invitacion, auditoria, aislamiento entre clientes y permisos", async () => {
   const a = await token("supA");
   const b = await token("supB");
 
@@ -114,13 +140,14 @@ test("empleados: alta con QR, auditoria, aislamiento entre clientes y permisos",
     payload: { nombres: "Ana", apellidos: "Prueba", codigo_empleado: `E-${sfx}` },
   });
   assert.equal(crear.statusCode, 201);
-  const { id, qr_token } = crear.json() as { id: string; qr_token: string };
-  assert.ok(qr_token);
+  const { id } = crear.json() as { id: string };
+  assert.equal("qr_token" in crear.json(), false);
+  assert.equal((await sql("SELECT 1 FROM empleado_qr WHERE empleado_id = $1", [id])).rowCount, 0);
 
-  // El token no se guarda en claro.
+  const vinculacion = await vincularEmpleado(a, id, "empleado1");
   const qr = await sql("SELECT token_hash FROM empleado_qr WHERE empleado_id = $1", [id]);
   assert.equal(qr.rowCount, 1);
-  assert.notEqual(qr.rows[0].token_hash, qr_token);
+  assert.notEqual(qr.rows[0].token_hash, vinculacion.qr_token);
 
   // Auditoria registrada.
   const aud = await sql("SELECT 1 FROM auditoria WHERE entidad = 'empleado' AND entidad_id = $1 AND accion = 'crear'", [id]);
@@ -135,8 +162,8 @@ test("empleados: alta con QR, auditoria, aislamiento entre clientes y permisos",
   // B no puede tocar el empleado de A: 404, no 403 (no revela existencia).
   const patch = await app.inject({ method: "PATCH", url: `/api/empleados/${id}/estado`, headers: h(b), payload: { estado: "inactivo" } });
   assert.equal(patch.statusCode, 404);
-  const renovarB = await app.inject({ method: "POST", url: `/api/empleados/${id}/qr/renovar`, headers: h(b) });
-  assert.equal(renovarB.statusCode, 404);
+  const renovarB = await app.inject({ method: "POST", url: "/api/empleado/qr/renovar", headers: h(b) });
+  assert.equal(renovarB.statusCode, 403);
 
   // La transportista no tiene permiso sobre empleados.
   const coord = await token("coord");
@@ -155,10 +182,11 @@ test("QR: renovar deja un unico activo y conserva el historial", async () => {
   const e = (await app.inject({
     method: "POST", url: "/api/empleados", headers: h(a),
     payload: { nombres: "Luis", apellidos: "Prueba", codigo_empleado: `E2-${sfx}` },
-  })).json() as { id: string; qr_token: string };
-  const r = await app.inject({ method: "POST", url: `/api/empleados/${e.id}/qr/renovar`, headers: h(a) });
+  })).json() as { id: string };
+  const empleado = await vincularEmpleado(a, e.id, "empleado2");
+  const r = await app.inject({ method: "POST", url: "/api/empleado/qr/renovar", headers: h(empleado.token) });
   assert.equal(r.statusCode, 200);
-  assert.notEqual(r.json().qr_token, e.qr_token);
+  assert.notEqual(r.json().qr_token, empleado.qr_token);
   const filas = await sql("SELECT count(*)::int AS total, count(*) FILTER (WHERE revocado_en IS NULL)::int AS activos FROM empleado_qr WHERE empleado_id = $1", [e.id]);
   assert.equal(filas.rows[0].total, 2);
   assert.equal(filas.rows[0].activos, 1);

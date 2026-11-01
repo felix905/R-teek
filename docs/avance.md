@@ -114,20 +114,19 @@
   token opaco contra el hash vigente y devuelve el resultado autoritativo.
   También faltan la experiencia móvil, reportes y sitio público.
 
-## H5 — Aplicación Expo (bloqueado)
+## H5 — Aplicación Expo (autorizada; implementación pendiente)
 
 - **Inspección:** `mobile/` solo contiene `.gitkeep`; no hay paquete móvil ni
   dependencias Expo/React Native/Expo Router/SQLite/SecureStore en el
   `pnpm-lock.yaml`.
-- **Bloqueo:** el usuario prohíbe instalar dependencias nuevas sin autorización.
-  Sin esas dependencias no es posible construir ni probar una app Expo real; no
-  se creó un prototipo que aparente estar integrado. Se registró el bloqueo en
-  `docs/bloqueos.md`.
+- **Autorización:** el usuario autorizó instalar Expo, Expo Router, SQLite,
+  SecureStore, cámara, ubicación y las dependencias necesarias. Aún no se ha
+  iniciado la implementación ni se han instalado paquetes.
 - **Decisión de pnpm:** se conserva `shamefully-hoist=false`; Metro no se ha
-  ejecutado con una app Expo, por lo que cambiar el linker sería especulativo.
-  Revisarlo después de autorizar dependencias y probar el bundler.
-- **Queda:** autorización para añadir/instalar dependencias Expo y, para la
-  aceptación final, teléfono Android. Continúo H6, que no depende de la app.
+  ejecutado con una app Expo; probar el bundler antes de cambiar el linker.
+- **Queda:** iniciar la app integrada con el conductor primero. La aceptación
+  final requiere teléfono Android para cámara, ubicación y reconexión; pasos en
+  `docs/bloqueos.md`.
 
 ## H6 — Reportes y sitio público
 
@@ -148,9 +147,9 @@
   shared y web. La suite backend completa terminó con 72 pruebas aprobadas y
   0 fallidas. `pnpm --filter @pb-transporte/web build` terminó correctamente.
   `git diff --check` terminó sin errores.
-- **Queda:** H5 sigue bloqueado por la autorización de dependencias Expo y el
-  dispositivo para pruebas. H2 requiere definir la caducidad de invitaciones.
-  H7 es el siguiente hito independiente.
+- **Quedaba al cierre de H6:** H5 aún esperaba autorización de dependencias y
+  un teléfono de prueba; H2 esperaba definir la caducidad. La autorización y el
+  plazo de siete días se resolvieron después, como se registra en H5 y H2.
 
 ## H7 — Preparación de despliegue
 
@@ -177,6 +176,34 @@
   CLI no está instalado en este entorno. Se registró en `docs/bloqueos.md`; la
   imagen aún debe construirse y probarse en una máquina con Docker.
 - **Queda:** selección del proveedor, región y dominio; configuración real de
-  secretos, proxy `/api`, límites y backups. H5 sigue bloqueado por la
-  autorización para añadir dependencias Expo y el teléfono Android; H2 sigue
-  pendiente de decidir la caducidad de invitaciones.
+  secretos, proxy `/api`, límites y backups. H5 queda autorizado y pendiente de
+  implementación; el teléfono Android sigue siendo necesario para su aceptación.
+  H2 se cerró después, con detalle en su entrada al final del diario.
+
+## H2 — Invitaciones, vinculación y QR
+
+- **Hecho:** las migraciones 017–019 agregan invitaciones de un uso con hash
+  SHA-256, caducidad exacta a siete días, estados pendiente/canjeada/revocada/
+  caducada, claves compuestas y RLS forzada. Las políticas de lectura y vínculo
+  durante el canje quedan limitadas al código y sujeto exactos. El rol
+  `empleado_pasajero` solo consulta sus servicios autorizados y administra su
+  propio QR.
+- **API:** coordinadores invitan conductores y supervisores invitan empleados;
+  el código claro se devuelve una vez al creador. El canje requiere correo
+  coincidente para cuentas existentes o crea identidad/credencial para nuevas,
+  asigna membresía y rol, vincula el sujeto, emite sesión y audita. El QR se
+  genera al canjear; su renovación exige la cuenta del empleado y revoca el
+  token anterior. La creación administrativa del empleado ya no crea QR.
+- **Web:** nueva sección para emitir invitaciones, copiar el código una vez,
+  consultar destinatario/estado/vencimiento y revocar invitaciones pendientes.
+  La administración de empleados ya no expone secretos QR.
+- **Pruebas de seguridad:** 4 pruebas focalizadas cubren correo/sesión, código
+  ajeno, expiración, reutilización, vínculo de empleado y conductor y renovación
+  QR. La suite existente de QR y operación del conductor sigue en verde.
+- **Validación final:** `pnpm migrar` terminó correctamente y confirmó aplicadas
+  las migraciones 017–019; `pnpm typecheck` terminó correctamente en backend,
+  shared y web; `pnpm --filter @pb-transporte/web build` terminó correctamente;
+  `pnpm --filter @pb-transporte/backend test` terminó con 76 pruebas aprobadas
+  y 0 fallidas.
+- **Queda:** H5, construir las experiencias móviles. La prueba en Android real
+  requiere el teléfono del usuario; los pasos están en `docs/bloqueos.md`.

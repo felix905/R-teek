@@ -356,7 +356,7 @@ export function Empleados(p: PaginaProps) {
     <Crud
       {...p}
       titulo="Empleados"
-      ayuda="Personas de tu empresa que usan el transporte. Cada empleado recibe un código QR único."
+      ayuda="Personas autorizadas para usar el transporte. Vincula cada cuenta con una invitación."
       ruta="/api/empleados"
       cols={[
         { k: "codigo_empleado", label: "Código" },
@@ -388,16 +388,6 @@ export function Empleados(p: PaginaProps) {
           <button
             type="button"
             onClick={() => {
-              api<{ qr_token: string }>(`/api/empleados/${String(f.id)}/qr/renovar`, { method: "POST", token: ctx.token })
-                .then((r) => ctx.aviso(`Nuevo QR (se muestra una sola vez): ${r.qr_token}`))
-                .catch((e: unknown) => ctx.aviso(mensajeError(e)));
-            }}
-          >
-            Renovar QR
-          </button>
-          <button
-            type="button"
-            onClick={() => {
               if (!confirm("¿Revocar el QR activo de este empleado? No podrá validar hasta que se renueve.")) return;
               api(`/api/empleados/${String(f.id)}/qr/revocar`, { method: "POST", token: ctx.token })
                 .then(() => ctx.aviso("QR revocado. Puedes renovarlo cuando lo necesites."))
@@ -411,6 +401,173 @@ export function Empleados(p: PaginaProps) {
         </>
       )}
     />
+  );
+}
+
+interface InvitacionFila {
+  id: string;
+  tipo_sujeto: "empleado" | "conductor";
+  email: string;
+  estado: string;
+  expira_en: string;
+  nombre_sujeto: string;
+}
+
+interface SujetoInvitable {
+  id: string;
+  nombre: string;
+  estado: string;
+}
+
+export function Invitaciones(p: PaginaProps) {
+  const puedeInvitarEmpleado = p.sesion.permisos.includes("invitaciones.gestionar_empleados");
+  const puedeInvitarConductor = p.sesion.permisos.includes("invitaciones.gestionar_conductores");
+  const [tipo, setTipo] = useState<"empleado" | "conductor">(puedeInvitarEmpleado ? "empleado" : "conductor");
+  const [email, setEmail] = useState("");
+  const [sujetoId, setSujetoId] = useState("");
+  const [sujetos, setSujetos] = useState<SujetoInvitable[]>([]);
+  const [invitaciones, setInvitaciones] = useState<InvitacionFila[]>([]);
+  const [codigo, setCodigo] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [enviando, setEnviando] = useState(false);
+
+  const cargar = useCallback(async () => {
+    setCargando(true);
+    setError(null);
+    try {
+      const lista = await api<InvitacionFila[]>("/api/invitaciones", { token: p.sesion.token });
+      setInvitaciones(lista);
+      if (tipo === "empleado" ? !puedeInvitarEmpleado : !puedeInvitarConductor) {
+        setSujetos([]);
+        setSujetoId("");
+        return;
+      }
+      const ruta = tipo === "empleado" ? "/api/empleados" : "/api/conductores";
+      const filas = await api<Record<string, unknown>[]>(ruta, { token: p.sesion.token });
+      const opciones = filas
+        .filter((f) => f.estado === "activo")
+        .map((f) => ({
+          id: String(tipo === "empleado" ? f.id : f.relacion_id),
+          nombre: `${String(f.nombres ?? "")} ${String(f.apellidos ?? "")}`.trim(),
+          estado: String(f.estado),
+        }));
+      setSujetos(opciones);
+      setSujetoId((actual) => opciones.some((x) => x.id === actual) ? actual : opciones[0]?.id ?? "");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) p.onExpira();
+      else setError(mensajeError(e));
+    } finally {
+      setCargando(false);
+    }
+  }, [p.sesion.token, p.onExpira, tipo, puedeInvitarEmpleado, puedeInvitarConductor]);
+
+  useEffect(() => {
+    void cargar();
+  }, [cargar]);
+
+  async function invitar(ev: FormEvent) {
+    ev.preventDefault();
+    setEnviando(true);
+    setError(null);
+    setAviso(null);
+    setCodigo(null);
+    try {
+      const body = tipo === "empleado"
+        ? { tipo_sujeto: tipo, email: email.trim(), empleado_id: sujetoId }
+        : { tipo_sujeto: tipo, email: email.trim(), conductor_transportista_id: sujetoId };
+      const respuesta = await api<{ codigo: string }>("/api/invitaciones", {
+        method: "POST",
+        body,
+        token: p.sesion.token,
+      });
+      setCodigo(respuesta.codigo);
+      setEmail("");
+      setAviso("Invitación creada. Copia el código ahora y entrégalo por un canal seguro; no volverá a mostrarse.");
+      await cargar();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) p.onExpira();
+      else setError(mensajeError(e));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  async function revocar(id: string) {
+    setError(null);
+    try {
+      await api(`/api/invitaciones/${id}/revocar`, { method: "POST", token: p.sesion.token });
+      setAviso("Invitación revocada.");
+      await cargar();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) p.onExpira();
+      else setError(mensajeError(e));
+    }
+  }
+
+  const tiposDisponibles = [
+    ...(puedeInvitarEmpleado ? [{ id: "empleado" as const, etiqueta: "Empleado pasajero" }] : []),
+    ...(puedeInvitarConductor ? [{ id: "conductor" as const, etiqueta: "Conductor" }] : []),
+  ];
+  const puedeRevocar = (x: InvitacionFila) =>
+    x.tipo_sujeto === "empleado" ? puedeInvitarEmpleado : puedeInvitarConductor;
+
+  return (
+    <section>
+      <h2>Invitaciones</h2>
+      <p className="ayuda">Los códigos vencen en siete días y solo se muestran una vez. El QR personal se entrega al canjear una invitación de empleado.</p>
+      {tiposDisponibles.length > 0 && <form className="formulario" onSubmit={(e) => void invitar(e)}>
+        {tiposDisponibles.length > 1 && (
+          <label>
+            <span>Perfil</span>
+            <select value={tipo} onChange={(e) => setTipo(e.target.value as "empleado" | "conductor")}>
+              {tiposDisponibles.map((x) => <option key={x.id} value={x.id}>{x.etiqueta}</option>)}
+            </select>
+          </label>
+        )}
+        <label>
+          <span>{tipo === "empleado" ? "Empleado" : "Conductor"}</span>
+          <select required value={sujetoId} onChange={(e) => setSujetoId(e.target.value)}>
+            <option value="">Selecciona un perfil activo…</option>
+            {sujetos.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+          </select>
+        </label>
+        <label>
+          <span>Correo de invitación</span>
+          <input type="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <button type="submit" disabled={enviando || !sujetoId}>
+          {enviando ? "Creando…" : "Crear invitación"}
+        </button>
+      </form>}
+      {codigo && <p className="aviso" role="status"><strong>Código de un solo uso:</strong> <code>{codigo}</code></p>}
+      {aviso && <p className="aviso" role="status">{aviso}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="tabla-caja">
+        <table>
+          <thead><tr><th>Perfil</th><th>Persona</th><th>Correo</th><th>Estado</th><th>Vence</th><th>Acciones</th></tr></thead>
+          <tbody>
+            {invitaciones.map((x) => (
+              <tr key={x.id}>
+                <td>{x.tipo_sujeto === "empleado" ? "Empleado" : "Conductor"}</td>
+                <td>{x.nombre_sujeto || "—"}</td>
+                <td>{x.email}</td>
+                <td>{x.estado}</td>
+                <td>{new Date(x.expira_en).toLocaleString()}</td>
+                <td>
+                  {x.estado === "pendiente" && puedeRevocar(x) && (
+                    <button type="button" onClick={() => void revocar(x.id)}>Revocar</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!cargando && invitaciones.length === 0 && <p className="vacio">Aún no hay invitaciones.</p>}
+        {cargando && <p className="vacio">Cargando…</p>}
+      </div>
+    </section>
   );
 }
 

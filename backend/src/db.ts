@@ -9,6 +9,10 @@ export interface Ctx {
   permisos?: string[];
   modoAuth?: boolean;
   modoPublico?: boolean;
+  modoCanjeInvitacion?: boolean;
+  invitacionHash?: string;
+  invitacionId?: string;
+  invitacionEmail?: string;
 }
 
 /**
@@ -25,10 +29,16 @@ export async function withContext<T>(ctx: Ctx, fn: (c: pg.PoolClient) => Promise
         ctx.usuarioId ?? "",
         ctx.empresaId ?? "",
         ctx.plataforma ? "on" : "off",
-        ctx.modoPublico ? "publico" : ctx.modoAuth ? "auth" : "",
+        ctx.modoPublico ? "publico" : ctx.modoCanjeInvitacion ? "canje_invitacion" : ctx.modoAuth ? "auth" : "",
         (ctx.permisos ?? []).join(","),
       ],
     );
+    if (ctx.invitacionHash !== undefined || ctx.invitacionId !== undefined || ctx.invitacionEmail !== undefined) {
+      await c.query(
+        "SELECT set_config('app.invitacion_hash',$1,true), set_config('app.invitacion_id',$2,true), set_config('app.invitacion_email',$3,true)",
+        [ctx.invitacionHash ?? "", ctx.invitacionId ?? "", ctx.invitacionEmail ?? ""],
+      );
+    }
     const r = await fn(c);
     await c.query("COMMIT");
     return r;

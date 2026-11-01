@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, cargarSesion, guardarSesion, mensajeError, type Sesion, type VistaSesion } from "./api";
-import { Acuerdos, Asignaciones, Clientes, Conductores, Empleados, Empresas, MisServicios, Rutas, Servicios, SolicitudesServicio, Usuarios, Vehiculos } from "./Paginas";
+import { Acuerdos, Asignaciones, Clientes, Conductores, Empleados, Empresas, Invitaciones, MisServicios, Rutas, Servicios, SolicitudesServicio, Usuarios, Vehiculos } from "./Paginas";
 import { Publico } from "./Publico";
 import { Reportes } from "./Reportes";
 import "./App.css";
@@ -133,6 +133,9 @@ export default function App() {
     tabs.push({ id: "acuerdos", label: "Acuerdos" });
   }
   if (tiene("empleados.ver", "empleados.gestionar")) tabs.push({ id: "empleados", label: "Empleados" });
+  if (tiene("invitaciones.ver", "invitaciones.gestionar_empleados", "invitaciones.gestionar_conductores")) {
+    tabs.push({ id: "invitaciones", label: "Invitaciones" });
+  }
   if (tiene("vehiculos.ver", "vehiculos.gestionar")) tabs.push({ id: "vehiculos", label: "Vehículos" });
   if (tiene("conductores.ver", "conductores.gestionar")) tabs.push({ id: "conductores", label: "Conductores" });
   if (tiene("rutas.ver", "rutas.gestionar")) tabs.push({ id: "rutas", label: "Rutas" });
@@ -186,6 +189,7 @@ export default function App() {
         {activa === "clientes" && <Clientes sesion={sesion} onExpira={salir} />}
         {activa === "acuerdos" && <Acuerdos sesion={sesion} onExpira={salir} />}
         {activa === "empleados" && <Empleados sesion={sesion} onExpira={salir} />}
+        {activa === "invitaciones" && <Invitaciones sesion={sesion} onExpira={salir} />}
         {activa === "vehiculos" && <Vehiculos sesion={sesion} onExpira={salir} />}
         {activa === "conductores" && <Conductores sesion={sesion} onExpira={salir} />}
         {activa === "rutas" && <Rutas sesion={sesion} onExpira={salir} />}

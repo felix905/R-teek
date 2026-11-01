@@ -16,8 +16,9 @@ acuerdos, clientes, empleados, conductores, vehículos, rutas, horarios,
 servicios planificados, asignaciones y respuesta del conductor, solicitudes de
 transporte, la API de ejecución, pasajeros autorizados, validación QR,
 seguimiento GPS, incidencias y notificaciones internas, reportes operativos y
-el sitio público con formulario de contacto. Continúan pendientes el canje de
-invitaciones, la aplicación móvil y la preparación de despliegue.
+el sitio público con formulario de contacto. También están implementadas las
+invitaciones con vinculación segura de usuarios. Continúan pendientes la
+aplicación móvil y la preparación de despliegue.
 
 ## Flujo de punta a punta
 
@@ -63,17 +64,16 @@ reasignación conserva el historial anterior.
   `conductor_transportista` para un conductor o un registro `empleados` para un
   pasajero. La invitación no permite elegir otra empresa o sujeto al canjear.
 - El código de invitación se genera aleatoriamente, se entrega en claro solo al
-  crearla y se almacena como hash. Es de un solo uso, expira y registra estado,
-  emisor, destinatario y canje. La duración exacta de vigencia queda registrada
-  como bloqueo antes de H2.
+  crearla y se almacena como hash SHA-256. Es de un solo uso, caduca exactamente a los
+  siete días y registra estado, emisor, destinatario y canje.
 - Si el correo ya corresponde a una cuenta, el canje exige una sesión de esa
   identidad y coincidencia exacta del correo invitado. Si no existe cuenta, el
   canje crea la identidad y su credencial; el usuario no escoge un rol.
-- Al canjear una invitación de empleado, el servidor emite el QR si no hay uno
-  activo, devuelve el token una única vez y almacena solo su hash. La app lo
-  conserva en SecureStore. El QR contiene un identificador opaco, nunca datos
-  personales. Una renovación requiere autenticación del empleado y revoca el
-  token anterior.
+- Al canjear una invitación de empleado, el servidor revoca cualquier QR previo,
+  emite uno nuevo, devuelve el token una única vez y almacena solo su hash. La
+  app lo conserva en SecureStore. El QR contiene un identificador opaco, nunca
+  datos personales. La renovación requiere autenticación del empleado y revoca
+  el token anterior.
 - El conductor no obtiene nuevos permisos por registrar un dispositivo o
   seleccionar una empresa. La vinculación con la relación autorizada se hace
   en backend.
@@ -81,21 +81,19 @@ reasignación conserva el historial anterior.
 ## Modelo de datos por fases
 
 Las migraciones 001–011 existentes son la base operativa. Las migraciones
-anteriores no se reescriben; los cambios siguientes se agregan en migraciones
-nuevas. Nombres y columnas de esta sección describen el destino funcional y se
-precisan con pruebas antes de implementar cada migración.
+anteriores no se reescriben; los cambios se agregan en migraciones nuevas.
 
-### H2 — Invitaciones y vínculos (migración 012)
+### H2 — Invitaciones y vínculos (migraciones 017–019, implementado)
 
 `invitaciones`:
 
 - `id uuid PK`, `empresa_id uuid NOT NULL`, `email text NOT NULL`, `tipo_sujeto`
   (`empleado` o `conductor`), `empleado_id uuid NULL`, `conductor_transportista_id
   uuid NULL`, `rol_id uuid NOT NULL`, `codigo_hash text NOT NULL UNIQUE`,
-  `estado` (`pendiente`, `canjeada`, `revocada`, `expirada`),
-  `creada_por uuid NOT NULL`, `expira_en timestamptz NOT NULL`,
-  `canjeada_por uuid NULL`, `canjeada_en timestamptz NULL`,
-  `created_at timestamptz NOT NULL`.
+  `estado` (`pendiente`, `canjeada`, `revocada`, `caducada`),
+  `creada_por uuid NOT NULL`, `creada_en timestamptz NOT NULL`,
+  `expira_en timestamptz NOT NULL` (exactamente siete días),
+  `canjeada_por uuid NULL`, `canjeada_en timestamptz NULL`.
 - Restricciones: exactamente un sujeto según el tipo; sujeto y rol pertenecen
   al ámbito de `empresa_id`; el rol es el permitido para ese sujeto; una
   invitación pendiente por sujeto/correo; token no reutilizable y expiración
@@ -103,10 +101,12 @@ precisan con pruebas antes de implementar cada migración.
 - Las FKs compuestas conservan la empresa en las referencias a empleados y
   relaciones de conductor. Índices para empresa/estado/expiración y correo
   normalizado.
-- RLS habilitada y forzada; políticas de coordinador para invitar conductores,
-  supervisor para invitar empleados y usuario autenticado para canjear
-  exclusivamente invitaciones dirigidas a su correo. `pb_app` no recibe
-  `DELETE`. Emisión, revocación y canje quedan auditados.
+- RLS habilitada y forzada. Las migraciones 018–019 limitan la lectura y vínculo
+  durante el canje al sujeto exacto de la invitación. El coordinador invita
+  conductores y el supervisor invita empleados. Los códigos ajenos, vencidos,
+  revocados o usados se rechazan; una cuenta existente requiere sesión y correo
+  coincidente. `pb_app` no recibe `DELETE`. Emisión, revocación, caducidad y
+  canje quedan auditados.
 
 Roles/permisos: agregar el rol de pasajero `empleado_pasajero` y permisos mínimos
 para consultar sus servicios y renovar su propio QR. El conductor conserva el
@@ -186,7 +186,7 @@ la descarga de ambos formatos.
 
 ## Endpoints del producto
 
-Los endpoints existentes y los de H3 están implementados. Los endpoints de H2,
+Los endpoints existentes y los de H2–H3 están implementados. Los endpoints de
 H5, H6 y H7 que aún no tienen su fase cerrada son contratos objetivo.
 
 | Fase | Endpoint objetivo | Permiso y resultado |
@@ -197,10 +197,11 @@ H5, H6 y H7 que aún no tienen su fase cerrada son contratos objetivo.
 | Existente | `GET/POST/PATCH /api/rutas`, `/api/horarios` | Coordinación de la transportista. |
 | Existente | `GET/POST/PATCH /api/servicios` | Planificación administrativa de servicios. |
 | Existente | `GET/POST /api/asignaciones`, `PATCH /api/asignaciones/:id/responder` | Coordinador propone; conductor asignado acepta/rechaza. |
-| H2 | `POST /api/invitaciones` | Crea invitación dentro de la empresa y rol permitido; devuelve el código claro solo al emisor. |
-| H2 | `GET /api/invitaciones` | Lista estado y vencimiento, nunca el hash/código. |
-| H2 | `POST /api/invitaciones/canjear` | Canje de un solo uso; crea o vincula identidad y devuelve sesión. Para empleados devuelve el QR token una vez. |
-| H2 | `POST /api/empleado/qr/renovar` | Empleado autenticado; revoca el anterior y devuelve el nuevo token una sola vez. |
+| H2 | `POST /api/invitaciones` | Permiso de invitaciones del tipo correspondiente; devuelve el código claro solo al emisor. |
+| H2 | `GET /api/invitaciones` | `invitaciones.ver`; lista estado y vencimiento, nunca el hash/código. |
+| H2 | `POST /api/invitaciones/:id/revocar` | Permiso de gestión del tipo; revoca invitaciones pendientes. |
+| H2 | `POST /api/invitaciones/canjear` | Sesión opcional: cuenta existente exige correo coincidente; crea la identidad si no existe. Devuelve sesión y el QR una vez para empleados. |
+| H2 | `POST /api/empleado/qr/renovar` | `empleado.qr.renovar`; empleado autenticado, revoca el anterior y entrega el nuevo token una sola vez. |
 | H3 | `POST /api/solicitudes-servicio` | Supervisor cliente; exige acuerdo vigente y datos de solicitud válidos. |
 | H3 | `GET /api/solicitudes-servicio` | Cliente ve las propias; transportista ve las solicitudes recibidas. |
 | H3 | `PATCH /api/solicitudes-servicio/:id/decision` | Transportista acepta/rechaza con motivo requerido en rechazo. |

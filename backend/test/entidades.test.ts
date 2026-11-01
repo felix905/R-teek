@@ -128,12 +128,12 @@ async function montar(c: pg.PoolClient): Promise<Mundo> {
 
 const ids = (r: pg.QueryResult) => r.rows.map((x) => x.id as string).sort();
 
-test("siembra: cinco roles y permisos coherentes por ambito", async () => {
+test("siembra: seis roles y permisos coherentes por ambito", async () => {
   await enTx(async (c) => {
     const roles = await c.query("SELECT nombre FROM roles ORDER BY nombre");
     assert.deepEqual(roles.rows.map((r) => r.nombre), [
       "administrador_general", "administrador_transportista", "conductor",
-      "coordinador_transporte", "supervisor_empresa_cliente",
+      "coordinador_transporte", "empleado_pasajero", "supervisor_empresa_cliente",
     ]);
     const malos = await c.query(
       "SELECT 1 FROM rol_permisos rp JOIN roles r ON r.id=rp.rol_id JOIN permisos p ON p.id=rp.permiso_id WHERE r.ambito <> p.ambito",
