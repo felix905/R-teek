@@ -128,3 +128,32 @@
 - **Queda:** H5 sigue bloqueado por la autorización de dependencias Expo y el
   dispositivo para pruebas. H2 requiere definir la caducidad de invitaciones.
   H7 es el siguiente hito independiente.
+
+## H7 — Preparación de despliegue
+
+- **Hecho:** se añadió `backend/Dockerfile` multi-stage para Node 22/pnpm
+  10.18.0, compilación TypeScript y runtime con dependencias de producción.
+  `.dockerignore` excluye `.env`, artefactos, `.git` y el script local de claves
+  no versionado. El backend ya leía `HOST`, `PORT` y `TRUST_PROXY`; se
+  conservaron esos controles y el contenedor define `HOST=0.0.0.0`, puerto
+  predeterminado 3000 y `TRUST_PROXY=false`. El `.env.example` existente cubre
+  las variables de backend, conexión, migración y rate limit, con valores de
+  ejemplo.
+- **Documentación:** `docs/despliegue.md` detalla comandos de build, separación
+  entre conexión de runtime y migrador, health check, proxy, límites de pool,
+  respaldos y una comparativa de Neon/Supabase, Railway/Render/Fly.io y Vercel
+  con fuentes oficiales consultadas el 2026-11-01. No se contrató ni configuró
+  ningún proveedor.
+- **Validación:** `pnpm --filter @pb-transporte/backend build` terminó
+  correctamente; `pnpm --filter @pb-transporte/web build` terminó
+  correctamente. `pnpm migrar` terminó correctamente y confirmó aplicadas las
+  migraciones existentes hasta 016. `pnpm typecheck` terminó correctamente en
+  backend, shared y web. La suite backend completa terminó con 72 pruebas
+  aprobadas y 0 fallidas.
+- **Bloqueo de validación:** no se pudo ejecutar `docker build` porque Docker
+  CLI no está instalado en este entorno. Se registró en `docs/bloqueos.md`; la
+  imagen aún debe construirse y probarse en una máquina con Docker.
+- **Queda:** selección del proveedor, región y dominio; configuración real de
+  secretos, proxy `/api`, límites y backups. H5 sigue bloqueado por la
+  autorización para añadir dependencias Expo y el teléfono Android; H2 sigue
+  pendiente de decidir la caducidad de invitaciones.

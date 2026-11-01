@@ -28,3 +28,7 @@
 - El proveedor de hosting se compara en H7 sin contratar ni configurar
   servicios. La elección y credenciales del despliegue público quedan para una
   autorización posterior.
+- **H7 — validación de contenedor:** este entorno no tiene el comando `docker`
+  instalado (`docker` no se reconoce en PowerShell), por lo que no se pudo
+  construir ni ejecutar la imagen. Se validará con Docker disponible; mientras
+  tanto, se comprueba la compilación TypeScript local y el build web.

@@ -10,6 +10,7 @@
     "migrar": "node --env-file=.env --import tsx scripts/migrate.ts",
     "test": "node --env-file=.env --import tsx --test --test-concurrency=1 test/*.test.ts",
     "dev": "node --env-file=.env --import tsx src/server.ts",
+    "build": "tsc -p tsconfig.json --noEmit false --outDir dist --rootDir src",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
