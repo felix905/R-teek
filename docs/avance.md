@@ -286,3 +286,19 @@
 - **Límite:** estas pruebas cubren la lógica pura; el acceso real a SQLite,
   SecureStore y la conectividad del teléfono sigue sujeto a la prueba Android
   documentada en `docs/bloqueos.md`.
+
+## 4 — Revisión de pantallas móviles contra la API
+
+- **Hecho:** [mobile-api.md](./mobile-api.md) relaciona cada pantalla y acción
+  con el método, ruta y permiso de backend, incluyendo login/canje y cola
+  offline. Se contrastaron handlers reales; todas las llamadas móviles usan
+  rutas existentes. La pantalla cliente es deliberadamente ligera y no ofrece
+  administración de empleados/acuerdos/asignaciones.
+- **Bloqueos físicos:** `docs/bloqueos.md` contiene instrucciones para Expo Go,
+  LAN, permisos de cámara/GPS, segundo plano, modo avión y recuperación, más la
+  prueba de impresión del carné en navegador. No se afirma que esas pruebas se
+  ejecutaron en hardware real.
+- **Validación real:** `pnpm migrar` terminó correctamente; typecheck pasó en
+  los cuatro paquetes; suite backend: 81 aprobadas y 0 fallidas; build backend
+  correcto; build web Vite correcto (49 módulos); Expo export Android correcto
+  (1515 módulos, 3.5 MB).
