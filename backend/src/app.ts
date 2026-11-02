@@ -392,7 +392,7 @@ export async function buildApp(opts: AppOpts = {}) {
   app.post(
     "/api/invitaciones/canjear",
     {
-      config: { rateLimit: { max: 10, timeWindow: "1 hour" } },
+      config: { rateLimit: { max: 10, timeWindow: "1 hour", keyGenerator: (req) => req.ip } },
       schema: {
         body: {
           type: "object",

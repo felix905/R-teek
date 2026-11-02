@@ -179,6 +179,7 @@ test("canje vincula empleado, limita el codigo por correo, entrega QR una vez y 
     method: "POST",
     url: "/api/invitaciones/canjear",
     headers: headers(adminB),
+    remoteAddress: "198.51.100.11",
     payload: { codigo: invite.codigo },
   });
   assert.equal(canjeAjeno.statusCode, 403);
@@ -187,6 +188,7 @@ test("canje vincula empleado, limita el codigo por correo, entrega QR una vez y 
   const canje = await app.inject({
     method: "POST",
     url: "/api/invitaciones/canjear",
+    remoteAddress: "198.51.100.12",
     payload: { codigo: invite.codigo, nombre: "Ana Pasajera", password: clave },
   });
   assert.equal(canje.statusCode, 201, canje.body);
@@ -202,6 +204,7 @@ test("canje vincula empleado, limita el codigo por correo, entrega QR una vez y 
   const repetido = await app.inject({
     method: "POST",
     url: "/api/invitaciones/canjear",
+    remoteAddress: "198.51.100.13",
     payload: { codigo: invite.codigo, nombre: "Ana Pasajera", password: clave },
   });
   assert.equal(repetido.statusCode, 410);
@@ -222,6 +225,32 @@ test("canje vincula empleado, limita el codigo por correo, entrega QR una vez y 
   assert.notEqual((renovar.json() as { qr_token: string }).qr_token, body.qr_token);
 });
 
+test("los códigos de invitación tienen 256 bits y el canje limita diez solicitudes por IP", async () => {
+  const adminA = await bearer("supervisorA");
+  const empleadoId = await crearEmpleado(adminA, "Entropia");
+  const invite = await invitar(adminA, empleadoId, "entropia");
+  assert.match(invite.codigo, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(Buffer.from(invite.codigo, "base64url").byteLength, 32);
+
+  const ip = "198.51.100.41";
+  for (let intento = 0; intento < 10; intento++) {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/invitaciones/canjear",
+      remoteAddress: ip,
+      payload: { codigo: "A".repeat(43) },
+    });
+    assert.equal(response.statusCode, 410, response.body);
+  }
+  const bloqueada = await app.inject({
+    method: "POST",
+    url: "/api/invitaciones/canjear",
+    remoteAddress: ip,
+    payload: { codigo: "A".repeat(43) },
+  });
+  assert.equal(bloqueada.statusCode, 429, bloqueada.body);
+});
+
 test("canje de invitacion vencida la marca caducada y no crea la cuenta", async () => {
   const adminA = await bearer("supervisorA");
   const empleadoId = await crearEmpleado(adminA, "Luis");
@@ -233,6 +262,7 @@ test("canje de invitacion vencida la marca caducada y no crea la cuenta", async 
   const response = await app.inject({
     method: "POST",
     url: "/api/invitaciones/canjear",
+    remoteAddress: "198.51.100.21",
     payload: { codigo: invite.codigo, nombre: "Luis", password: clave },
   });
   assert.equal(response.statusCode, 410, response.body);
@@ -271,6 +301,7 @@ test("canje de conductor vincula solo la relacion con su empresa transportista",
   const canje = await app.inject({
     method: "POST",
     url: "/api/invitaciones/canjear",
+    remoteAddress: "198.51.100.31",
     payload: { codigo: invite.json().codigo, nombre: "Carlos Conductor", password: clave },
   });
   assert.equal(canje.statusCode, 201, canje.body);
@@ -287,6 +318,7 @@ test("canje de una cuenta existente exige su sesion y el correo exacto", async (
   const sinSesion = await app.inject({
     method: "POST",
     url: "/api/invitaciones/canjear",
+    remoteAddress: "198.51.100.51",
     payload: { codigo: invite.codigo },
   });
   assert.equal(sinSesion.statusCode, 401);
@@ -295,6 +327,7 @@ test("canje de una cuenta existente exige su sesion y el correo exacto", async (
     method: "POST",
     url: "/api/invitaciones/canjear",
     headers: headers(adminA),
+    remoteAddress: "198.51.100.52",
     payload: { codigo: invite.codigo },
   });
   assert.equal(canje.statusCode, 201, canje.body);

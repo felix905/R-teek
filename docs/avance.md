@@ -239,3 +239,15 @@
   correctamente. `git diff --check` no reportó errores.
 - **Queda:** aceptar la exportación en Excel/LibreOffice y probar H5 en un
   teléfono Android real; ver `docs/bloqueos.md`.
+
+## 1 — Seguridad del canje de invitaciones
+
+- **Hecho:** el generador existente usa 32 bytes aleatorios criptográficos por
+  código (256 bits); el canje aplica explícitamente 10 intentos por hora y por
+  IP. Se añadió una prueba que verifica el tamaño del código y la respuesta 429.
+- **Documentación:** [rls-invitaciones.md](./rls-invitaciones.md) enumera las
+  políticas RLS incorporadas por 017–019, con su alcance de lectura/escritura.
+- **Validación real:** `pnpm migrar` terminó correctamente; `pnpm typecheck`
+  pasó en backend, mobile, shared y web; la suite backend terminó con 77
+  aprobadas y 0 fallidas. El build de backend pasó, Vite completó el build web
+  (21 módulos) y Expo exportó Android (1514 módulos, bundle Hermes de 3.5 MB).
