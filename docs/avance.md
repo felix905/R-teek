@@ -302,3 +302,25 @@
   los cuatro paquetes; suite backend: 81 aprobadas y 0 fallidas; build backend
   correcto; build web Vite correcto (49 módulos); Expo export Android correcto
   (1515 módulos, 3.5 MB).
+
+## 5 — Escenario de demostración
+
+- **Hecho:** `backend/scripts/demo-flujo.ts` prepara datos ficticios para
+  plataforma, cliente, transportista, coordinador, supervisor, conductor,
+  empleado, acuerdo, ruta, paradas, vehículo, servicio, asignación pendiente,
+  pasajero autorizado y auditoría. Crea o reutiliza únicamente empresas demo;
+  no elimina datos. Se añadió la cuenta global `admin@demo.invalid`.
+- **Ejecución:** el script se ejecutó correctamente en la base local y mostró
+  que el escenario quedó preparado. Las cuentas de demo usan
+  `12345678`; el servicio creado es `DEMO-SERVICIO-001`. El QR almacenado por
+  el script es solo un hash; el empleado debe renovar el QR para recibir su
+  token en SecureStore.
+- **Documentación:** [guion-demo.md](./guion-demo.md) registra el orden exacto
+  de los 15 pasos de la sección 10 y el estado sustentado de cada uno.
+- **Queda:** completar las pruebas físicas de cámara, GPS, modo offline,
+  impresión y consistencia web/móvil descritas en `docs/bloqueos.md`.
+- **Validación real al cierre:** `pnpm migrar` correcto (migraciones existentes
+  omitidas); `pnpm typecheck` correcto en backend, mobile, shared y web; suite
+  backend: 81 aprobadas, 0 fallidas; build backend correcto; build web correcto
+  (49 módulos, 2.03 s); build Android correcto (1515 módulos, exportado a
+  `mobile/dist`).
