@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { after, before } from "node:test";
 import pg from "pg";
 import { buildApp } from "../src/app.js";
-import { hashPassword } from "../src/auth.js";
+import { hashPassword, hashToken } from "../src/auth.js";
 import { pool } from "../src/db.js";
 
 const admin = new pg.Pool({ connectionString: process.env.MIGRATOR_DATABASE_URL });
@@ -182,12 +182,86 @@ test("QR: revocar, segundo intento 404, renovar deja activo nuevo y conserva his
   const sinMotivo = await app.inject({
     method: "POST", url: `/api/empleados/${id}/qr/revocar`, headers: h(a),
   });
+
   assert.equal(sinMotivo.statusCode, 200);
 
   // Otra empresa no revoca: 404.
   const b = await token("supB");
   const ajeno = await app.inject({ method: "POST", url: `/api/empleados/${id}/qr/revocar`, headers: h(b) });
   assert.equal(ajeno.statusCode, 404);
+});
+
+test("carné impreso emite QR de un solo uso, revoca el anterior y aísla empresas", async () => {
+  const supervisorA = await token("supA");
+  const supervisorB = await token("supB");
+  const coordinador = await token("coord");
+  const creado = await app.inject({
+    method: "POST",
+    url: "/api/empleados",
+    headers: h(supervisorA),
+    payload: { nombres: "María", apellidos: `Carnet-${sfx}` },
+  });
+  assert.equal(creado.statusCode, 201, creado.body);
+  const empleadoId = (creado.json() as { id: string }).id;
+
+  const primero = await app.inject({
+    method: "POST",
+    url: `/api/empleados/${empleadoId}/qr/imprimir`,
+    headers: h(supervisorA),
+  });
+  assert.equal(primero.statusCode, 200, primero.body);
+  const tokenAnterior = (primero.json() as { qr_token: string }).qr_token;
+  const estadoAnterior = await sql(
+    "SELECT token_hash, revocado_en, motivo_revocacion FROM empleado_qr WHERE empleado_id=$1",
+    [empleadoId],
+  );
+  assert.equal(estadoAnterior.rowCount, 1);
+  assert.equal(estadoAnterior.rows[0].token_hash, hashToken(tokenAnterior));
+  assert.equal(estadoAnterior.rows[0].revocado_en, null);
+
+  const segundo = await app.inject({
+    method: "POST",
+    url: `/api/empleados/${empleadoId}/qr/imprimir`,
+    headers: h(supervisorA),
+  });
+  assert.equal(segundo.statusCode, 200, segundo.body);
+  const tokenNuevo = (segundo.json() as { qr_token: string }).qr_token;
+  assert.notEqual(tokenNuevo, tokenAnterior);
+  const estadoFinal = await sql(
+    `SELECT count(*)::int AS total,
+            count(*) FILTER (WHERE revocado_en IS NULL)::int AS activos,
+            count(*) FILTER (
+              WHERE token_hash=$2 AND motivo_revocacion='impresion_por_supervisor'
+            )::int AS anterior_revocado,
+            count(*) FILTER (WHERE token_hash=$3 AND revocado_en IS NULL)::int AS nuevo_activo
+       FROM empleado_qr WHERE empleado_id=$1`,
+    [empleadoId, hashToken(tokenAnterior), hashToken(tokenNuevo)],
+  );
+  assert.deepEqual(estadoFinal.rows[0], {
+    total: 2,
+    activos: 1,
+    anterior_revocado: 1,
+    nuevo_activo: 1,
+  });
+
+  const auditoria = await sql(
+    "SELECT count(*)::int AS total FROM auditoria WHERE entidad='empleado' AND entidad_id=$1 AND accion='imprimir_qr'",
+    [empleadoId],
+  );
+  assert.equal(auditoria.rows[0].total, 2);
+
+  const empresaAjena = await app.inject({
+    method: "POST",
+    url: `/api/empleados/${empleadoId}/qr/imprimir`,
+    headers: h(supervisorB),
+  });
+  assert.equal(empresaAjena.statusCode, 404);
+  const rolSinPermiso = await app.inject({
+    method: "POST",
+    url: `/api/empleados/${empleadoId}/qr/imprimir`,
+    headers: h(coordinador),
+  });
+  assert.equal(rolSinPermiso.statusCode, 403);
 });
 
 test("vehiculos: edicion, placa en mayusculas, duplicado 409, permisos y aislamiento", async () => {

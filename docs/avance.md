@@ -251,3 +251,21 @@
   pasó en backend, mobile, shared y web; la suite backend terminó con 77
   aprobadas y 0 fallidas. El build de backend pasó, Vite completó el build web
   (21 módulos) y Expo exportó Android (1514 módulos, bundle Hermes de 3.5 MB).
+
+## 2 — Carné impreso de empleado
+
+- **Hecho:** migración 020 agrega `empleado.qr.imprimir` al rol supervisor de
+  empresa cliente y políticas RLS de inserción/actualización limitadas al
+  empleado activo de la empresa. `POST /api/empleados/:id/qr/imprimir` revoca el
+  token anterior, guarda solo el hash, audita y devuelve el nuevo token una vez.
+  La tabla web Empleados genera la imagen QR localmente y permite imprimir el
+  carné; el QR se elimina de la pantalla al cerrarla.
+- **Aislamiento probado:** el segundo QR revoca el primero y deja uno activo;
+  la prueba comprueba hash, auditoría, 404 para otra empresa y 403 para un rol
+  sin el permiso explícito.
+- **Validación real:** `pnpm migrar` aplicó 020 y luego confirmó el esquema;
+  `pnpm typecheck` pasó en backend, mobile, shared y web; suite backend: 78
+  aprobadas, 0 fallidas; build backend correcto; build web Vite correcto (49
+  módulos); Expo export Android correcto (1514 módulos, 3.5 MB).
+- **Pendiente:** probar el flujo de impresión en un navegador y una impresora
+  reales.

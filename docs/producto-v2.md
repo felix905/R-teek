@@ -203,6 +203,7 @@ H5, H6 y H7 que aún no tienen su fase cerrada son contratos objetivo.
 | H2 | `POST /api/invitaciones/:id/revocar` | Permiso de gestión del tipo; revoca invitaciones pendientes. |
 | H2 | `POST /api/invitaciones/canjear` | Sesión opcional: cuenta existente exige correo coincidente; crea la identidad si no existe. Devuelve sesión y el QR una vez para empleados. |
 | H2 | `POST /api/empleado/qr/renovar` | `empleado.qr.renovar`; empleado autenticado, revoca el anterior y entrega el nuevo token una sola vez. |
+| H2 | `POST /api/empleados/:id/qr/imprimir` | `empleado.qr.imprimir`; supervisor emite un QR nuevo para un empleado activo de su empresa, revoca el anterior y recibe el token una sola vez para imprimir. |
 | H3 | `POST /api/solicitudes-servicio` | Supervisor cliente; exige acuerdo vigente y datos de solicitud válidos. |
 | H3 | `GET /api/solicitudes-servicio` | Cliente ve las propias; transportista ve las solicitudes recibidas. |
 | H3 | `PATCH /api/solicitudes-servicio/:id/decision` | Transportista acepta/rechaza con motivo requerido en rechazo. |

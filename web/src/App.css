@@ -92,6 +92,26 @@ tr:last-child td { border-bottom: 0; }
 .acciones select { width: auto; }
 .acciones button.activa { background: var(--acento); color: var(--acento-texto); border-color: var(--acento); }
 td select { width: auto; }
+.carnet-impresion {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center;
+  padding: 2rem; background: #fff; color: #17212b;
+}
+.carnet-acciones { position: absolute; top: 1rem; right: 1rem; display: flex; gap: 0.5rem; }
+.carnet-tarjeta {
+  width: min(100%, 340px); display: grid; justify-items: center; gap: 0.6rem;
+  padding: 1.5rem; border: 1px solid #cbd2da; border-radius: 16px; text-align: center;
+}
+.carnet-tarjeta h2, .carnet-tarjeta p { margin: 0; }
+.carnet-tarjeta img { width: 240px; height: 240px; }
+.carnet-tarjeta p { color: #4a5562; }
+
+@media print {
+  body * { visibility: hidden !important; }
+  .carnet-impresion, .carnet-impresion * { visibility: visible !important; }
+  .carnet-impresion { position: fixed; inset: 0; padding: 0; background: #fff; }
+  .carnet-acciones { display: none !important; }
+  .carnet-tarjeta { border-color: #111; box-shadow: none; }
+}
 
 .publico { max-width: none; padding: 0; }
 .publico-header {

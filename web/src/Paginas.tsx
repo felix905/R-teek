@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { toDataURL } from "qrcode";
 import { api, ApiError, mensajeError, type Sesion } from "./api";
 
 type Fila = Record<string, string | number | boolean | string[] | null>;
@@ -275,6 +276,59 @@ function SelectorEstado(p: {
   );
 }
 
+function AccionCarnet(p: { empleado: Fila; ctx: CtxAccion }) {
+  const [qr, setQr] = useState<string | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const nombre = `${String(p.empleado.nombres ?? "")} ${String(p.empleado.apellidos ?? "")}`.trim();
+
+  async function emitir() {
+    if (!confirm("Se revocará el QR vigente y se emitirá uno nuevo. El empleado tendrá que usar este carné. ¿Continuar?")) return;
+    setCargando(true);
+    setError(null);
+    setQr(null);
+    let emitido = false;
+    try {
+      const resultado = await api<{ qr_token: string }>(
+        `/api/empleados/${String(p.empleado.id)}/qr/imprimir`,
+        { method: "POST", token: p.ctx.token },
+      );
+      emitido = true;
+      setQr(await toDataURL(resultado.qr_token, { errorCorrectionLevel: "M", margin: 2, width: 240 }));
+      p.ctx.aviso("Nuevo QR emitido. El código anterior quedó revocado.");
+    } catch (e) {
+      setError(emitido
+        ? "El QR se emitió pero no se pudo preparar la impresión. Emite uno nuevo para reemplazarlo."
+        : mensajeError(e));
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  return (
+    <>
+      <button type="button" disabled={cargando} onClick={() => void emitir()}>
+        {cargando ? "Emitiendo…" : "Emitir carné"}
+      </button>
+      {error && <p className="error" role="alert">{error}</p>}
+      {qr && (
+        <section className="carnet-impresion" role="dialog" aria-modal="true" aria-label="Carné de transporte">
+          <div className="carnet-acciones">
+            <button type="button" onClick={() => window.print()}>Imprimir carné</button>
+            <button type="button" className="cancelar" onClick={() => setQr(null)}>Cerrar</button>
+          </div>
+          <article className="carnet-tarjeta">
+            <strong>Transruta</strong>
+            <h2>{nombre}</h2>
+            <img src={qr} alt={`Código QR personal de ${nombre}`} />
+            <p>Credencial de transporte</p>
+          </article>
+        </section>
+      )}
+    </>
+  );
+}
+
 export function Empresas(p: PaginaProps) {
   return (
     <Crud
@@ -385,6 +439,7 @@ export function Empleados(p: PaginaProps) {
       acciones={(f, ctx) => (
         <>
           <SelectorEstado ruta={`/api/empleados/${String(f.id)}/estado`} actual={String(f.estado)} estados={["activo", "inactivo"]} ctx={ctx} />
+          {p.sesion.permisos.includes("empleado.qr.imprimir") && <AccionCarnet empleado={f} ctx={ctx} />}
           <button
             type="button"
             onClick={() => {

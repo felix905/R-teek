@@ -118,6 +118,47 @@ export async function registrarEmpleados(herramientas: Herramientas) {
   );
 
   app.post(
+    "/api/empleados/:id/qr/imprimir",
+    {
+      preHandler: requiere("empleado.qr.imprimir"),
+      schema: { params: uuidParam },
+    },
+    async (req, reply) => {
+      const s = req.sesion!;
+      if (!s.empresaId) return sinEmpresa(reply);
+      const { id } = req.params as { id: string };
+      const token = nuevoToken();
+      try {
+        const emitido = await withContext(ctxDe(s), async (c) => {
+          const empleado = await c.query(
+            "SELECT id, empresa_id FROM empleados WHERE id = $1 AND estado = 'activo'",
+            [id],
+          );
+          if (!empleado.rows[0]) return false;
+          await c.query(
+            `UPDATE empleado_qr
+                SET revocado_en = now(), motivo_revocacion = 'impresion_por_supervisor'
+              WHERE empleado_id = $1 AND empresa_id = $2 AND revocado_en IS NULL`,
+            [id, empleado.rows[0].empresa_id],
+          );
+          await c.query(
+            "INSERT INTO empleado_qr (empresa_id, empleado_id, token_hash) VALUES ($1,$2,$3)",
+            [empleado.rows[0].empresa_id, id, hashToken(token)],
+          );
+          await auditar(c, s, req.ip, "imprimir_qr", "empleado", id, {
+            motivo: "emision_por_supervisor",
+          });
+          return true;
+        });
+        if (!emitido) return reply.code(404).send({ error: "no_encontrado" });
+      } catch (e) {
+        return mapear(reply, e);
+      }
+      return { qr_token: token };
+    },
+  );
+
+  app.post(
     "/api/empleados/:id/qr/revocar",
     {
       preHandler: requiere("qr.gestionar"),
