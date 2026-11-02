@@ -324,3 +324,19 @@
   backend: 81 aprobadas, 0 fallidas; build backend correcto; build web correcto
   (49 módulos, 2.03 s); build Android correcto (1515 módulos, exportado a
   `mobile/dist`).
+
+## 6 — Estado de los pasos de la demo
+
+- **Hecho:** se imprimió y quedó documentado el estado de cada uno de los
+  15 pasos de la sección 10 en [guion-demo.md](./guion-demo.md). Resultado:
+  paso 13 funciona; pasos 1–6, 8–9, 11–12 son parciales; pasos 7, 10, 14 y 15
+  están pendientes de las comprobaciones físicas especificadas.
+- **Alcance:** no se presentaron las pruebas automatizadas ni el bundle como
+  sustitutos de una prueba de Android real, ni se afirma que la demo completa
+  se haya ejecutado de principio a fin.
+- **Queda:** realizar en un teléfono Android los pasos pendientes antes de
+  declarar completa la demostración a inversores.
+- **Validación real al cierre:** `pnpm migrar` correcto; `pnpm typecheck`
+  correcto en los cuatro paquetes; suite backend: 81 aprobadas, 0 fallidas;
+  build backend correcto; build web correcto (49 módulos, 524 ms); build
+  Android correcto (1515 módulos, exportado a `mobile/dist`).
