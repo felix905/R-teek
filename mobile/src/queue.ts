@@ -1,17 +1,13 @@
 import * as SecureStore from "expo-secure-store";
 import * as SQLite from "expo-sqlite";
-import { api, ErrorApi } from "./api";
-
-export type TipoOperacion = "ejecucion" | "qr" | "posicion" | "incidencia";
-
-export interface OperacionPendiente {
-  idempotency_key: string;
-  owner_id: string;
-  tipo: TipoOperacion;
-  payload: Record<string, unknown>;
-  estado: "pendiente_confirmacion" | "requiere_revision";
-  error: string | null;
-}
+import { api } from "./api";
+import {
+  crearSolicitud,
+  sincronizarOperaciones,
+  type OperacionPendiente,
+  type TipoOperacion,
+} from "./queueCore";
+export type { OperacionPendiente, TipoOperacion } from "./queueCore";
 
 const db = SQLite.openDatabaseAsync("transruta.db");
 const secureQrKey = (id: string) => `transruta.pending-qr.${id}`;
@@ -180,79 +176,50 @@ export async function leerCache<T>(key: string): Promise<T | null> {
 }
 
 async function enviar(token: string, operation: OperacionPendiente): Promise<void> {
-  const { servicio_id: serviceId, ...body } = operation.payload;
-  const id = encodeURIComponent(String(serviceId));
-  switch (operation.tipo) {
-    case "ejecucion":
-      await api(`/api/conductor/servicios/${id}/ejecucion`, token, {
-        method: "POST",
-        body: { ...body, idempotency_key: operation.idempotency_key },
-      });
-      return;
-    case "qr": {
-      const qrToken = await SecureStore.getItemAsync(secureQrKey(operation.idempotency_key));
-      if (!qrToken) throw new ErrorApi("No se encontró el QR seguro de esta operación", 400);
-      await api(`/api/conductor/servicios/${id}/validaciones-qr`, token, {
-        method: "POST",
-        body: { ...body, token: qrToken, idempotency_key: operation.idempotency_key },
-      });
-      return;
-    }
-    case "posicion":
-      await api("/api/conductor/posiciones", token, {
-        method: "POST",
-        body: { ...body, idempotency_key: operation.idempotency_key },
-      });
-      return;
-    case "incidencia":
-      await api("/api/conductor/incidencias", token, {
-        method: "POST",
-        body: { ...body, idempotency_key: operation.idempotency_key },
-      });
-      return;
-  }
+  const qrToken = operation.tipo === "qr"
+    ? await SecureStore.getItemAsync(secureQrKey(operation.idempotency_key))
+    : undefined;
+  const request = crearSolicitud(operation, qrToken ?? undefined);
+  await api(request.ruta, token, { method: request.metodo, body: request.cuerpo });
 }
 
 export async function sincronizarPendientes(token: string, ownerId: string): Promise<void> {
   if (ownersSyncing.has(ownerId)) return;
   ownersSyncing.add(ownerId);
   try {
-    const database = await inicializar();
-    const pendientes = await listarPendientes(ownerId);
-    for (const operation of pendientes) {
-      if (operation.estado === "requiere_revision") continue;
-      try {
-        await enviar(token, operation);
-        await database.runAsync(
-          "DELETE FROM operaciones_pendientes WHERE idempotency_key = ?",
-          operation.idempotency_key,
+  const database = await inicializar();
+  const pendientes = await listarPendientes(ownerId);
+  await sincronizarOperaciones(pendientes, {
+    enviar: (operation) => enviar(token, operation),
+    confirmar: async (operation) => {
+      await database.runAsync(
+        "DELETE FROM operaciones_pendientes WHERE idempotency_key = ?",
+        operation.idempotency_key,
         );
         if (operation.tipo === "qr") {
           await SecureStore.deleteItemAsync(secureQrKey(operation.idempotency_key));
         }
-      } catch (error) {
-        if (error instanceof ErrorApi && error.status >= 400 && error.status < 500) {
-          await database.runAsync(
-            "UPDATE operaciones_pendientes SET estado = 'requiere_revision', error = ? WHERE idempotency_key = ?",
-            error.message,
-            operation.idempotency_key,
-          );
-          await database.runAsync(
-            `UPDATE operaciones_pendientes
-                SET estado = 'requiere_revision', error = 'bloqueada_por_operacion_anterior'
-              WHERE owner_id = ? AND estado = 'pendiente_confirmacion'
-                AND creada_en > (
-                  SELECT creada_en FROM operaciones_pendientes WHERE idempotency_key = ?
-                )`,
-            ownerId,
-            operation.idempotency_key,
-          );
-          break;
-        }
-        if (error instanceof ErrorApi && error.status === 0) return;
-        throw error;
-      }
-    }
+      },
+      marcarRevision: async (operation, motivo) => {
+        await database.runAsync(
+          "UPDATE operaciones_pendientes SET estado = 'requiere_revision', error = ? WHERE idempotency_key = ?",
+          motivo,
+          operation.idempotency_key,
+        );
+      },
+      bloquearPosteriores: async (operation) => {
+        await database.runAsync(
+          `UPDATE operaciones_pendientes
+              SET estado = 'requiere_revision', error = 'bloqueada_por_operacion_anterior'
+            WHERE owner_id = ? AND estado = 'pendiente_confirmacion'
+              AND creada_en > (
+                SELECT creada_en FROM operaciones_pendientes WHERE idempotency_key = ?
+              )`,
+          ownerId,
+          operation.idempotency_key,
+        );
+      },
+    });
   } finally {
     ownersSyncing.delete(ownerId);
   }

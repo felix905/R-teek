@@ -269,3 +269,20 @@
   módulos); Expo export Android correcto (1514 módulos, 3.5 MB).
 - **Pendiente:** probar el flujo de impresión en un navegador y una impresora
   reales.
+
+## 3 — Pruebas móviles sin dispositivo
+
+- **Hecho:** la lógica de solicitud e idempotencia y el procesamiento de cola
+  se extrajeron a `mobile/src/queueCore.ts`, que usa la aplicación Expo y se
+  prueba con Node sin módulos nativos. Se cubren desconexión, respuesta perdida
+  después de aceptación con reintento de la misma clave, resolución al
+  confirmar, y respuesta 4xx que exige revisión y bloquea operaciones
+  posteriores.
+- **Validación real:** `pnpm migrar` terminó correctamente; `pnpm typecheck`
+  pasó en backend, mobile, shared y web; suite backend: 81 aprobadas y 0
+  fallidas (incluye las 3 pruebas nuevas); build backend correcto; build web
+  Vite correcto (49 módulos); Expo export Android correcto (1515 módulos,
+  bundle Hermes de 3.5 MB).
+- **Límite:** estas pruebas cubren la lógica pura; el acceso real a SQLite,
+  SecureStore y la conectividad del teléfono sigue sujeto a la prueba Android
+  documentada en `docs/bloqueos.md`.
