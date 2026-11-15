@@ -17,6 +17,20 @@ export interface SolicitudOperacion {
   cuerpo: Record<string, unknown>;
 }
 
+export interface ValidacionQr {
+  validacion_id: string;
+  servicio_id: string;
+  resultado: "confirmada" | "qr_invalido" | "qr_revocado" | "no_autorizado" | "secuencia_invalida";
+  tipo: "abordaje" | "descenso";
+  ocurrido_en: string;
+  recibido_en: string;
+}
+
+export interface ResultadoQrConfirmado {
+  idempotency_key: string;
+  validacion: ValidacionQr;
+}
+
 export function crearSolicitud(
   operation: OperacionPendiente,
   qrToken?: string,
@@ -43,20 +57,20 @@ export function crearSolicitud(
       return {
         ruta: "/api/conductor/posiciones",
         metodo: "POST",
-        cuerpo: { ...body, idempotency_key: idempotencyKey },
+        cuerpo: { ...body, servicio_id: serviceId, idempotency_key: idempotencyKey },
       };
     case "incidencia":
       return {
         ruta: "/api/conductor/incidencias",
         metodo: "POST",
-        cuerpo: { ...body, idempotency_key: idempotencyKey },
+        cuerpo: { ...body, servicio_id: serviceId, idempotency_key: idempotencyKey },
       };
   }
 }
 
 export interface DependenciasSincronizacion {
-  enviar: (operation: OperacionPendiente) => Promise<void>;
-  confirmar: (operation: OperacionPendiente) => Promise<void>;
+  enviar: (operation: OperacionPendiente) => Promise<unknown>;
+  confirmar: (operation: OperacionPendiente, respuesta: unknown) => Promise<void>;
   marcarRevision: (operation: OperacionPendiente, motivo: string) => Promise<void>;
   bloquearPosteriores: (operation: OperacionPendiente) => Promise<void>;
 }
@@ -68,9 +82,10 @@ export async function sincronizarOperaciones(
   for (const operation of operations) {
     if (operation.estado === "requiere_revision") continue;
     try {
-      await dependencies.enviar(operation);
-      await dependencies.confirmar(operation);
+      const respuesta = await dependencies.enviar(operation);
+      await dependencies.confirmar(operation, respuesta);
     } catch (error) {
+      if (error instanceof ErrorApi && [401, 403, 408, 429].includes(error.status)) throw error;
       if (error instanceof ErrorApi && error.status >= 400 && error.status < 500) {
         await dependencies.marcarRevision(operation, error.message);
         await dependencies.bloquearPosteriores(operation);

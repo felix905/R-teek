@@ -6,6 +6,8 @@ export const contextoKey = (session: Pick<SesionMovil, "usuario" | "empresa_id">
   `${session.usuario.id}:${session.empresa_id ?? "plataforma"}`;
 export const qrKey = (userId: string, companyId: string | null) =>
   `transruta.employee.qr.${userId}.${companyId ?? "plataforma"}`;
+export const activeServiceKey = (session: Pick<SesionMovil, "usuario" | "empresa_id">) =>
+  `transruta.active-service.${session.usuario.id}.${session.empresa_id ?? "plataforma"}`;
 
 export async function guardarSesion(session: SesionMovil): Promise<void> {
   await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(session));

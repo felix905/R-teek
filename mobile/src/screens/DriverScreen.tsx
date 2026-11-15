@@ -6,8 +6,8 @@ import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
 import { api, ErrorApi, mensajeError, type SesionMovil } from "../api";
 import { LOCATION_TASK } from "../locationTask";
-import { encolarEjecucion, encolarIncidencia, encolarQr, ejecucionPendiente, eliminarPendiente, guardarCache, leerCache, listarPendientes, sincronizarPendientes, type OperacionPendiente } from "../queue";
-import { contextoKey } from "../session";
+import { encolarEjecucion, encolarIncidencia, encolarQr, ejecucionPendiente, eliminarPendiente, guardarCache, leerCache, listarPendientes, resultadoQrKey, sincronizarPendientes, type OperacionPendiente, type ResultadoQrConfirmado } from "../queue";
+import { activeServiceKey, contextoKey } from "../session";
 import { Button, Body, Feedback, Field, Loading, Page, Panel, Title } from "../ui";
 
 interface ServicioConductor {
@@ -40,11 +40,19 @@ const nombreEstado: Record<string, string> = {
   interrumpido: "Interrumpir servicio",
 };
 const tiposIncidencia = ["retraso", "accidente", "problema_pasajero", "cambio_ruta", "fallo_operativo", "observacion"];
+const mensajesResultadoQr: Record<ResultadoQrConfirmado["validacion"]["resultado"], string> = {
+  confirmada: "Validación confirmada por el servidor.",
+  qr_invalido: "QR inválido. Validación rechazada.",
+  qr_revocado: "QR revocado. Validación rechazada.",
+  no_autorizado: "Pasajero no autorizado. Validación rechazada.",
+  secuencia_invalida: "Secuencia de abordaje/descenso inválida. Validación rechazada.",
+};
 
 export function DriverScreen({ session, onLogout }: { session: SesionMovil; onLogout: () => void }) {
   const [servicios, setServicios] = useState<ServicioConductor[]>([]);
   const [pendientes, setPendientes] = useState(0);
   const [operaciones, setOperaciones] = useState<OperacionPendiente[]>([]);
+  const [resultadoQr, setResultadoQr] = useState<ResultadoQrConfirmado | null>(null);
   const [seleccion, setSeleccion] = useState<ServicioConductor | null>(null);
   const [escaneando, setEscaneando] = useState(false);
   const [tipoQr, setTipoQr] = useState<"abordaje" | "descenso">("abordaje");
@@ -65,6 +73,7 @@ export function DriverScreen({ session, onLogout }: { session: SesionMovil; onLo
     const list = await listarPendientes(ownerId);
     setPendientes(list.length);
     setOperaciones(list);
+    setResultadoQr(await leerCache<ResultadoQrConfirmado>(resultadoQrKey(ownerId)));
     return list;
   }, [ownerId]);
 
@@ -155,7 +164,7 @@ export function DriverScreen({ session, onLogout }: { session: SesionMovil; onLo
       setSeleccion(null);
       await cargar();
       if (["completado", "interrumpido"].includes(estado)) {
-        const activeService = await SecureStore.getItemAsync(`transruta.active-service.${ownerId}`);
+        const activeService = await SecureStore.getItemAsync(activeServiceKey(session));
         if (activeService === seleccion.id) await detenerUbicacion();
       }
     } catch (error) {
@@ -186,18 +195,19 @@ export function DriverScreen({ session, onLogout }: { session: SesionMovil; onLo
     if (!seleccion) return;
     setEscaneando(false);
     try {
-      await encolarQr(ownerId, seleccion.id, data, tipoQr);
+      const id = await encolarQr(ownerId, seleccion.id, data, tipoQr);
       await actualizarPendientes();
       await sincronizarPendientes(session.token, ownerId);
       const remaining = await actualizarPendientes();
-      if (remaining.some((item) => item.estado === "requiere_revision")) {
+      const resultado = await leerCache<ResultadoQrConfirmado>(resultadoQrKey(ownerId));
+      if (resultado?.idempotency_key === id) {
+        setMensaje(mensajesResultadoQr[resultado.validacion.resultado]);
+        setEsError(resultado.validacion.resultado !== "confirmada");
+      } else if (remaining.find((item) => item.idempotency_key === id)?.estado === "requiere_revision") {
         setMensaje("La validación requiere revisión. No se autoriza el abordaje hasta confirmar con el servidor.");
         setEsError(true);
-      } else if (remaining.length > 0) {
-        setMensaje("Validación pendiente de confirmación del servidor.");
-        setEsError(false);
       } else {
-        setMensaje("Respuesta de validación recibida del servidor.");
+        setMensaje("Validación pendiente de confirmación del servidor. No se autoriza el abordaje.");
         setEsError(false);
       }
     } catch (error) {
@@ -220,7 +230,7 @@ export function DriverScreen({ session, onLogout }: { session: SesionMovil; onLo
       if (foreground.status !== "granted") throw new Error("Se requiere permiso de ubicación en primer plano.");
       const background = await Location.requestBackgroundPermissionsAsync();
       if (background.status !== "granted") throw new Error("Se requiere permiso de ubicación en segundo plano.");
-      await SecureStore.setItemAsync(`transruta.active-service.${ownerId}`, service.id);
+      await SecureStore.setItemAsync(activeServiceKey(session), service.id);
       const running = await TaskManager.isTaskRegisteredAsync(LOCATION_TASK);
       if (!running || !(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK))) {
         await Location.startLocationUpdatesAsync(LOCATION_TASK, {
@@ -246,7 +256,7 @@ export function DriverScreen({ session, onLogout }: { session: SesionMovil; onLo
       if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) {
         await Location.stopLocationUpdatesAsync(LOCATION_TASK);
       }
-      await SecureStore.deleteItemAsync(`transruta.active-service.${ownerId}`);
+      await SecureStore.deleteItemAsync(activeServiceKey(session));
       setMensaje("Seguimiento de ubicación detenido.");
       setEsError(false);
     } catch (error) {
@@ -349,6 +359,15 @@ export function DriverScreen({ session, onLogout }: { session: SesionMovil; onLo
         <Button title="Cerrar sesión" onPress={() => void salir()} secondary />
         <Feedback text={mensaje} error={esError} />
       </Panel>
+      {resultadoQr ? (
+        <Panel>
+          <Title>Última validación QR recibida</Title>
+          <Body>Servicio: {servicios.find((service) => service.id === resultadoQr.validacion.servicio_id)?.codigo ?? resultadoQr.validacion.servicio_id}</Body>
+          <Body>{resultadoQr.validacion.tipo} · {resultadoQr.validacion.ocurrido_en}</Body>
+          <Body>Validación: {resultadoQr.validacion.validacion_id}</Body>
+          <Feedback text={mensajesResultadoQr[resultadoQr.validacion.resultado]} error={resultadoQr.validacion.resultado !== "confirmada"} />
+        </Panel>
+      ) : null}
       {servicios.length === 0 ? <Panel><Body>No tienes servicios asignados disponibles.</Body></Panel> : null}
       {servicios.map((service) => (
         <Panel key={service.asignacion_id}>

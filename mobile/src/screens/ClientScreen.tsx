@@ -39,7 +39,8 @@ interface Seguimiento {
 }
 
 export function ClientScreen({ session, onLogout }: { session: SesionMovil; onLogout: () => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const today = `${String(now.getFullYear()).padStart(4, "0")}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const [acuerdos, setAcuerdos] = useState<Acuerdo[]>([]);
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([]);
   const [servicios, setServicios] = useState<Servicio[]>([]);
@@ -66,7 +67,7 @@ export function ClientScreen({ session, onLogout }: { session: SesionMovil; onLo
       setAcuerdos(availableAgreements);
       setSolicitudes(serviceRequests);
       setServicios(serviceList);
-      setAcuerdoId((current) => current || availableAgreements[0]?.acuerdo_id || "");
+      setAcuerdoId((current) => availableAgreements.some((agreement) => agreement.acuerdo_id === current) ? current : availableAgreements[0]?.acuerdo_id || "");
       setMensaje("");
     } catch (error) {
       setMensaje(mensajeError(error));
@@ -81,19 +82,48 @@ export function ClientScreen({ session, onLogout }: { session: SesionMovil; onLo
   }, [cargar]);
 
   async function solicitar() {
-    if (enviando || !acuerdoId || !origen.trim() || !destino.trim()) return;
-    setEnviando(true);
+    if (enviando || cargando) return;
     try {
+      if (!acuerdoId || !acuerdos.some((agreement) => agreement.acuerdo_id === acuerdoId)) {
+        throw new Error("Selecciona un acuerdo vigente disponible.");
+      }
+      if (!origen.trim() || !destino.trim()) {
+        throw new Error("Completa el origen y el destino.");
+      }
+      if (fecha.length !== 10 || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+        throw new Error("La fecha debe tener exactamente el formato AAAA-MM-DD.");
+      }
+      if (hora.length !== 5 || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(hora)) {
+        throw new Error("La hora debe tener el formato HH:MM, entre 00:00 y 23:59.");
+      }
+      const [anio, mes, dia] = fecha.split("-").map(Number);
+      const [horas, minutos] = hora.split(":").map(Number);
+      const salida = new Date(`${fecha}T${hora}:00`);
+      if (
+        !Number.isFinite(salida.getTime()) ||
+        salida.getFullYear() !== anio ||
+        salida.getMonth() !== mes - 1 ||
+        salida.getDate() !== dia ||
+        salida.getHours() !== horas ||
+        salida.getMinutes() !== minutos
+      ) {
+        throw new Error("La fecha u hora no existe en el calendario local.");
+      }
+      const cantidadPasajeros = Number(pasajeros);
+      if (!pasajeros || /[^0-9]/.test(pasajeros) || !Number.isSafeInteger(cantidadPasajeros) || cantidadPasajeros <= 0) {
+        throw new Error("La cantidad de pasajeros debe ser un entero positivo seguro, escrito solo con dígitos.");
+      }
+      setEnviando(true);
       await api("/api/solicitudes-servicio", session.token, {
         method: "POST",
         body: {
           acuerdo_id: acuerdoId,
           tipo: "no_planificado",
           fecha_servicio: fecha,
-          hora_salida: new Date(`${fecha}T${hora}:00`).toISOString(),
+          hora_salida: salida.toISOString(),
           origen_nombre: origen.trim(),
           destino_nombre: destino.trim(),
-          pasajeros_cantidad: Number(pasajeros),
+          pasajeros_cantidad: cantidadPasajeros,
         },
       });
       setMensaje("Solicitud enviada al transportista.");
@@ -145,7 +175,7 @@ export function ClientScreen({ session, onLogout }: { session: SesionMovil; onLo
         <Field label="Origen" value={origen} onChangeText={setOrigen} />
         <Field label="Destino" value={destino} onChangeText={setDestino} />
         <Field label="Cantidad de pasajeros" keyboardType="numeric" value={pasajeros} onChangeText={setPasajeros} />
-        <Button title={enviando ? "Enviando…" : "Enviar solicitud"} onPress={() => void solicitar()} disabled={enviando || !acuerdoId || !origen.trim() || !destino.trim()} />
+        <Button title={enviando ? "Enviando…" : "Enviar solicitud"} onPress={() => void solicitar()} disabled={enviando || cargando} />
       </Panel>
       <Panel>
         <Title>Servicios contratados</Title>

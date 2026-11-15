@@ -22,16 +22,18 @@ export function EmployeeScreen({ session, onLogout }: { session: SesionMovil; on
 
   const cargar = useCallback(async () => {
     setCargando(true);
+    setError("");
     try {
-      const [rows, token] = await Promise.all([
-        api<ServicioEmpleado[]>("/api/empleado/servicios", session.token),
-        SecureStore.getItemAsync(qrKey(session.usuario.id, session.empresa_id)),
-      ]);
-      setServicios(rows);
+      const token = await SecureStore.getItemAsync(qrKey(session.usuario.id, session.empresa_id));
       setQr(token ?? "");
-      setError("");
     } catch (reason) {
       setError(mensajeError(reason));
+    }
+    try {
+      const rows = await api<ServicioEmpleado[]>("/api/empleado/servicios", session.token);
+      setServicios(rows);
+    } catch (reason) {
+      setError((current) => [current, mensajeError(reason)].filter(Boolean).join("\n"));
     } finally {
       setCargando(false);
     }

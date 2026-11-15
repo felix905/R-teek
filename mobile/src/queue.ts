@@ -6,11 +6,13 @@ import {
   sincronizarOperaciones,
   type OperacionPendiente,
   type TipoOperacion,
+  type ValidacionQr,
 } from "./queueCore";
-export type { OperacionPendiente, TipoOperacion } from "./queueCore";
+export type { OperacionPendiente, TipoOperacion, ResultadoQrConfirmado } from "./queueCore";
 
 const db = SQLite.openDatabaseAsync("transruta.db");
 const secureQrKey = (id: string) => `transruta.pending-qr.${id}`;
+export const resultadoQrKey = (ownerId: string) => `conductor.validacion-qr.${ownerId}`;
 const ownersSyncing = new Set<string>();
 
 async function inicializar(): Promise<SQLite.SQLiteDatabase> {
@@ -79,8 +81,8 @@ export async function encolarQr(
   qrToken: string,
   tipo: "abordaje" | "descenso",
   ocurridoEn = new Date().toISOString(),
-): Promise<void> {
-  await agregar(
+): Promise<string> {
+  return agregar(
     ownerId,
     "qr",
     { servicio_id: servicioId, tipo, ocurrido_en: ocurridoEn, dispositivo_id: "transruta-mobile" },
@@ -175,26 +177,45 @@ export async function leerCache<T>(key: string): Promise<T | null> {
   return row ? JSON.parse(row.contenido) as T : null;
 }
 
-async function enviar(token: string, operation: OperacionPendiente): Promise<void> {
+async function enviar(token: string, operation: OperacionPendiente): Promise<unknown> {
   const qrToken = operation.tipo === "qr"
     ? await SecureStore.getItemAsync(secureQrKey(operation.idempotency_key))
     : undefined;
   const request = crearSolicitud(operation, qrToken ?? undefined);
-  await api(request.ruta, token, { method: request.metodo, body: request.cuerpo });
+  const respuesta = await api<unknown>(request.ruta, token, { method: request.metodo, body: request.cuerpo });
+  if (operation.tipo === "qr") {
+    const validacion = respuesta as ValidacionQr | null | undefined;
+    if (
+      !validacion ||
+      typeof validacion.validacion_id !== "string" ||
+      validacion.servicio_id !== operation.payload.servicio_id ||
+      validacion.tipo !== operation.payload.tipo ||
+      !["confirmada", "qr_invalido", "qr_revocado", "no_autorizado", "secuencia_invalida"].includes(validacion.resultado)
+    ) {
+      throw new Error("Respuesta QR no válida: no se autoriza el abordaje y la operación queda pendiente.");
+    }
+  }
+  return respuesta;
 }
 
 export async function sincronizarPendientes(token: string, ownerId: string): Promise<void> {
   if (ownersSyncing.has(ownerId)) return;
   ownersSyncing.add(ownerId);
   try {
-  const database = await inicializar();
-  const pendientes = await listarPendientes(ownerId);
-  await sincronizarOperaciones(pendientes, {
-    enviar: (operation) => enviar(token, operation),
-    confirmar: async (operation) => {
-      await database.runAsync(
-        "DELETE FROM operaciones_pendientes WHERE idempotency_key = ?",
-        operation.idempotency_key,
+    const database = await inicializar();
+    const pendientes = await listarPendientes(ownerId);
+    await sincronizarOperaciones(pendientes, {
+      enviar: (operation) => enviar(token, operation),
+      confirmar: async (operation, respuesta) => {
+        if (operation.tipo === "qr") {
+          await guardarCache(resultadoQrKey(ownerId), {
+            idempotency_key: operation.idempotency_key,
+            validacion: respuesta,
+          });
+        }
+        await database.runAsync(
+          "DELETE FROM operaciones_pendientes WHERE idempotency_key = ?",
+          operation.idempotency_key,
         );
         if (operation.tipo === "qr") {
           await SecureStore.deleteItemAsync(secureQrKey(operation.idempotency_key));
