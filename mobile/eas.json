@@ -6,7 +6,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://CAMBIAR-API-URL"
+        "EXPO_PUBLIC_API_URL": "https://icon-majority-bool-barely.trycloudflare.com"
       }
     }
   }
