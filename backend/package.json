@@ -1,0 +1,29 @@
+{
+  "name": "@pb-transporte/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node --env-file=.env --import tsx scripts/demo.ts",
+    "demo-flujo": "node --env-file=.env --import tsx scripts/demo-flujo.ts",
+    "crear-admin": "node --env-file=.env --import tsx scripts/crear-admin.ts",
+    "dev-clave": "node --env-file=.env --import tsx scripts/dev-clave.ts",
+    "migrar": "node --env-file=.env --import tsx scripts/migrate.ts",
+    "test": "node --env-file=.env --import tsx --test --test-concurrency=1 test/*.test.ts",
+    "dev": "node --env-file=.env --import tsx src/server.ts",
+    "build": "tsc -p tsconfig.json --noEmit false --outDir dist --rootDir src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@fastify/rate-limit": "11.2.1",
+    "argon2": "0.45.1",
+    "fastify": "5.12.7",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5",
+    "@types/pg": "8.23.1",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,47 @@
+﻿# Node
+node_modules/
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# Build
+dist/
+build/
+.next/
+out/
+
+# Mobile
+.expo/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Coverage and build cache
+coverage/
+*.tsbuildinfo
+.turbo/
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+
+# Salidas locales
+estructura.txt
+mobile/logcat.txt
