@@ -6,7 +6,15 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://icon-majority-bool-barely.trycloudflare.com"
+        "EXPO_PUBLIC_API_URL": "https://r-teek.onrender.com"
+      }
+    },
+    "production": {
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://r-teek.onrender.com"
       }
     }
   }
