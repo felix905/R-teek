@@ -8,6 +8,10 @@ export const qrKey = (userId: string, companyId: string | null) =>
   `transruta.employee.qr.${userId}.${companyId ?? "plataforma"}`;
 export const activeServiceKey = (session: Pick<SesionMovil, "usuario" | "empresa_id">) =>
   `transruta.active-service.${session.usuario.id}.${session.empresa_id ?? "plataforma"}`;
+export const trackingKey = (session: Pick<SesionMovil, "usuario" | "empresa_id">) =>
+  `transruta.tracking-inicio.${session.usuario.id}.${session.empresa_id ?? "plataforma"}`;
+/** Tope de seguridad: el seguimiento GPS nunca corre más de 12 horas seguidas. */
+export const TOPE_SEGUIMIENTO_MS = 12 * 60 * 60 * 1000;
 
 export async function guardarSesion(session: SesionMovil): Promise<void> {
   await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(session));

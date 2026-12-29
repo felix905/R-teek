@@ -8,6 +8,8 @@ import { pool } from "../src/db.js";
 
 const admin = new pg.Pool({ connectionString: process.env.MIGRATOR_DATABASE_URL });
 const sfx = randomUUID().slice(0, 8);
+const VIGENTE_DESDE = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+const VIGENTE_HASTA = new Date(Date.now() + 2 * 365 * 86_400_000).toISOString().slice(0, 10);
 const CLAVE = `Clave-acuerdos-${sfx}`;
 const mail = (n: string) => `${n}-${sfx}@test.invalid`;
 const patron = `%-${sfx}@test.invalid`;
@@ -142,7 +144,7 @@ test("plataforma crea el acuerdo; ambas partes lo ven con los nombres y terceros
     method: "POST", url: "/api/acuerdos", headers: h(plat),
     payload: {
       empresa_cliente_id: ids.A, empresa_transportista_id: ids.T,
-      referencia: `AC-${sfx}`, vigente_desde: "2026-01-01", vigente_hasta: "2026-12-31",
+      referencia: `AC-${sfx}`, vigente_desde: VIGENTE_DESDE, vigente_hasta: VIGENTE_HASTA,
     },
   });
   assert.equal(crear.statusCode, 201);
@@ -163,8 +165,8 @@ test("plataforma crea el acuerdo; ambas partes lo ven con los nombres y terceros
   assert.equal(deTransportista[0].empresa_cliente_nombre, "Test A");
   assert.equal(deTransportista[0].empresa_transportista_nombre, "Test T");
   assert.equal(deTransportista[0].referencia, `AC-${sfx}`);
-  assert.equal(deTransportista[0].vigente_desde, "2026-01-01");
-  assert.equal(deTransportista[0].vigente_hasta, "2026-12-31");
+  assert.equal(deTransportista[0].vigente_desde, VIGENTE_DESDE);
+  assert.equal(deTransportista[0].vigente_hasta, VIGENTE_HASTA);
 
   const delCliente = await ver("supA");
   assert.equal(delCliente.length, 1);

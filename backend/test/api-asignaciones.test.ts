@@ -13,6 +13,7 @@ const CLAVE = `Clave-asig-${sfx}`;
 const mail = (n: string) => `${n}-${sfx}@test.invalid`;
 const patron = `%-${sfx}@test.invalid`;
 const doc = (n: string) => `DOC-${n}-${sfx}`;
+const dia = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 
 function extraerZip(buffer: Buffer) {
   const entries = new Map<string, Buffer>();
@@ -233,12 +234,12 @@ before(async () => {
     assert.equal(r.statusCode, 200, `vinculo de ${u}`);
   }
 
-  await crearServicio("s1", "2026-11-10", "12:00", "14:00", coord);
-  await crearServicio("s2", "2026-11-10", "16:00", "18:00", coord);
-  await crearServicio("s3", "2026-11-10", "13:00", "15:00", coord);
-  await crearServicio("s4", "2026-11-11", "12:00", "14:00", coord);
-  await crearServicio("s5", "2026-11-12", "12:00", "14:00", coord);
-  await crearServicio("s6", "2026-11-13", "12:00", "14:00", coord);
+  await crearServicio("s1", dia(1), "12:00", "14:00", coord);
+  await crearServicio("s2", dia(1), "16:00", "18:00", coord);
+  await crearServicio("s3", dia(1), "13:00", "15:00", coord);
+  await crearServicio("s4", dia(2), "12:00", "14:00", coord);
+  await crearServicio("s5", dia(3), "12:00", "14:00", coord);
+  await crearServicio("s6", dia(4), "12:00", "14:00", coord);
 });
 
 after(async () => {
@@ -640,8 +641,8 @@ test("el conductor ejecuta el servicio, valida QR, sincroniza GPS y reporta inci
 
 test("los reportes filtrados exportan Excel y PDF con auditoría y aislamiento", async () => {
   const coord = await token("coord");
-  const desde = "2026-11-10";
-  const hasta = "2026-11-10";
+  const desde = dia(1);
+  const hasta = dia(1);
   const filtro = `desde=${desde}&hasta=${hasta}`;
   const excel = await app.inject({
     method: "GET", url: `/api/reportes/operacion.xlsx?${filtro}`, headers: h(coord),

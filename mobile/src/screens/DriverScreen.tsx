@@ -7,7 +7,7 @@ import * as TaskManager from "expo-task-manager";
 import { api, ErrorApi, mensajeError, type SesionMovil } from "../api";
 import { LOCATION_TASK } from "../locationTask";
 import { encolarEjecucion, encolarIncidencia, encolarQr, ejecucionPendiente, eliminarPendiente, guardarCache, leerCache, listarPendientes, resultadoQrKey, sincronizarPendientes, type OperacionPendiente, type ResultadoQrConfirmado } from "../queue";
-import { activeServiceKey, contextoKey } from "../session";
+import { activeServiceKey, contextoKey, trackingKey } from "../session";
 import { Button, Body, Feedback, Field, Loading, Page, Panel, Title } from "../ui";
 
 interface ServicioConductor {
@@ -231,6 +231,9 @@ export function DriverScreen({ session, onLogout }: { session: SesionMovil; onLo
       const background = await Location.requestBackgroundPermissionsAsync();
       if (background.status !== "granted") throw new Error("Se requiere permiso de ubicación en segundo plano.");
       await SecureStore.setItemAsync(activeServiceKey(session), service.id);
+      if (!(await SecureStore.getItemAsync(trackingKey(session)))) {
+        await SecureStore.setItemAsync(trackingKey(session), new Date().toISOString());
+      }
       const running = await TaskManager.isTaskRegisteredAsync(LOCATION_TASK);
       if (!running || !(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK))) {
         await Location.startLocationUpdatesAsync(LOCATION_TASK, {
@@ -257,6 +260,7 @@ export function DriverScreen({ session, onLogout }: { session: SesionMovil; onLo
         await Location.stopLocationUpdatesAsync(LOCATION_TASK);
       }
       await SecureStore.deleteItemAsync(activeServiceKey(session));
+      await SecureStore.deleteItemAsync(trackingKey(session));
       setMensaje("Seguimiento de ubicación detenido.");
       setEsError(false);
     } catch (error) {

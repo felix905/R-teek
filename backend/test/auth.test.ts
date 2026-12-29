@@ -104,6 +104,16 @@ test("login correcto, /api/me y logout revocan la sesion", async () => {
   assert.equal((await app.inject({ method: "GET", url: "/api/me", headers: auth(token) })).statusCode, 401);
 });
 
+test("la sesion creada expira en 12 horas", async () => {
+  const r = await login(mail("sup"), CLAVE);
+  assert.equal(r.statusCode, 200);
+  const { expira_en } = r.json() as { expira_en: string };
+  const ms = new Date(expira_en).getTime() - Date.now();
+  const doceHoras = 12 * 60 * 60 * 1000;
+  assert.ok(ms > doceHoras - 10 * 60 * 1000, `expira muy pronto: ${ms} ms`);
+  assert.ok(ms < doceHoras + 10 * 60 * 1000, `expira muy tarde: ${ms} ms`);
+});
+
 test("clave incorrecta o usuario inexistente: mismo 401 generico", async () => {
   const a = await login(mail("sup"), "incorrecta");
   const b = await login(`nadie-${sfx}@test.invalid`, "incorrecta");

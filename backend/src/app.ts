@@ -326,7 +326,7 @@ export async function buildApp(opts: AppOpts = {}) {
         const ses = (
           await c.query(
             `INSERT INTO sesiones (usuario_id, empresa_id, refresh_hash, expira_en, ip, user_agent)
-             VALUES ($1, $2, $3, now() + interval '8 hours', $4, $5) RETURNING expira_en`,
+             VALUES ($1, $2, $3, now() + interval '12 hours', $4, $5) RETURNING expira_en`,
             [u.id, emp, hashToken(token), req.ip, (req.headers["user-agent"] ?? "").slice(0, 300)],
           )
         ).rows[0];
@@ -566,7 +566,7 @@ export async function buildApp(opts: AppOpts = {}) {
           const sessionRow = (
             await c.query(
               `INSERT INTO sesiones (usuario_id, empresa_id, refresh_hash, expira_en, ip, user_agent)
-               VALUES ($1,$2,$3,now() + interval '8 hours',$4,$5)
+               VALUES ($1,$2,$3,now() + interval '12 hours',$4,$5)
                RETURNING expira_en`,
               [usuarioId, invitation.empresa_id, hashToken(token), req.ip, (req.headers["user-agent"] ?? "").slice(0, 300)],
             )
